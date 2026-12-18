@@ -18,6 +18,7 @@ import androidx.navigation.NavHostController
 import com.pulsetrack.feature.dashboard.DashboardRoute
 import com.pulsetrack.feature.dashboard.OnboardingRoute
 import com.pulsetrack.feature.dashboard.ProfileSettingsRoute
+import com.pulsetrack.feature.dashboard.TutorialPermissionsRoute
 import com.pulsetrack.feature.hydration.HydrationRoute
 import com.pulsetrack.feature.tracking.SessionDetailRoute
 import com.pulsetrack.feature.tracking.TrackingRoute
@@ -68,6 +69,7 @@ val TopLevelRouteClasses: Set<KClass<*>> = TopLevelDestination.entries
 
 val HiddenBottomBarRouteClasses: Set<KClass<*>> = setOf(
     OnboardingRoute::class,
+    TutorialPermissionsRoute::class,
     ProfileSettingsRoute::class,
     SessionDetailRoute::class,
 )

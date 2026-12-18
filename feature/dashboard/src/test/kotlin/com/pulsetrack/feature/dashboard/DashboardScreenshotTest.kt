@@ -29,10 +29,15 @@ import com.pulsetrack.feature.dashboard.domain.PersonalRecordsSummary
 import com.pulsetrack.feature.dashboard.model.DashboardContent
 import com.pulsetrack.feature.dashboard.model.HealthConnectAvailabilityUi
 import com.pulsetrack.feature.dashboard.model.HealthConnectUiState
+import com.pulsetrack.feature.dashboard.model.PERMISSIONS_PAGE_INDEX
+import com.pulsetrack.feature.dashboard.model.PermissionStatus
 import com.pulsetrack.feature.dashboard.model.ProfileEditorForm
 import com.pulsetrack.feature.dashboard.model.ProfileSettingsContent
+import com.pulsetrack.feature.dashboard.model.RuntimePermissionSnapshot
+import com.pulsetrack.feature.dashboard.model.TutorialPermissionsUiState
 import com.pulsetrack.feature.dashboard.ui.DashboardScreen
 import com.pulsetrack.feature.dashboard.ui.ProfileSettingsScreen
+import com.pulsetrack.feature.dashboard.ui.TutorialPermissionsScreen
 import kotlinx.collections.immutable.persistentListOf
 import org.junit.Rule
 import org.junit.Test
@@ -217,6 +222,110 @@ class DashboardScreenshotTest {
         composeRule.waitForIdle()
         composeRule.onRoot().captureRoboImage(filePath = screenshotPath("profile_about_font_1_5x.png"))
     }
+
+    @Test
+    fun captureTutorialGuideOledDark() {
+        val state = TutorialPermissionsUiState(currentPage = 0)
+        composeRule.setContent {
+            PulseTrackTheme(darkTheme = true, oledDark = true) {
+                TutorialPermissionsScreen(
+                    state = state,
+                    onSelectPage = {},
+                    onRequestLocation = {},
+                    onRequestActivityRecognition = {},
+                    onRequestNotifications = {},
+                    onRequestHealthConnect = {},
+                    onRequestAllRuntime = {},
+                    onDismissStatusMessage = {},
+                    onSkipOrFinish = {},
+                )
+            }
+        }
+        composeRule.onRoot().captureRoboImage(filePath = screenshotPath("tutorial_guide_oled_dark.png"))
+    }
+
+    @Test
+    fun captureTutorialPermissionsOledDark() {
+        val state = samplePermissionsState()
+        composeRule.setContent {
+            PulseTrackTheme(darkTheme = true, oledDark = true) {
+                TutorialPermissionsScreen(
+                    state = state,
+                    onSelectPage = {},
+                    onRequestLocation = {},
+                    onRequestActivityRecognition = {},
+                    onRequestNotifications = {},
+                    onRequestHealthConnect = {},
+                    onRequestAllRuntime = {},
+                    onDismissStatusMessage = {},
+                    onSkipOrFinish = {},
+                )
+            }
+        }
+        composeRule.onRoot().captureRoboImage(filePath = screenshotPath("tutorial_permissions_oled_dark.png"))
+    }
+
+    @Test
+    fun captureTutorialPermissionsLight() {
+        val state = samplePermissionsState()
+        composeRule.setContent {
+            PulseTrackTheme(darkTheme = false, oledDark = false) {
+                TutorialPermissionsScreen(
+                    state = state,
+                    onSelectPage = {},
+                    onRequestLocation = {},
+                    onRequestActivityRecognition = {},
+                    onRequestNotifications = {},
+                    onRequestHealthConnect = {},
+                    onRequestAllRuntime = {},
+                    onDismissStatusMessage = {},
+                    onSkipOrFinish = {},
+                )
+            }
+        }
+        composeRule.onRoot().captureRoboImage(filePath = screenshotPath("tutorial_permissions_light.png"))
+    }
+
+    @Test
+    fun captureTutorialPermissionsFontScale150() {
+        val state = samplePermissionsState()
+        composeRule.setContent {
+            val currentDensity = LocalDensity.current
+            CompositionLocalProvider(
+                LocalDensity provides Density(
+                    density = currentDensity.density,
+                    fontScale = 1.5f,
+                ),
+            ) {
+                PulseTrackTheme(darkTheme = true, oledDark = true) {
+                    TutorialPermissionsScreen(
+                        state = state,
+                        onSelectPage = {},
+                        onRequestLocation = {},
+                        onRequestActivityRecognition = {},
+                        onRequestNotifications = {},
+                        onRequestHealthConnect = {},
+                        onRequestAllRuntime = {},
+                        onDismissStatusMessage = {},
+                        onSkipOrFinish = {},
+                    )
+                }
+            }
+        }
+        composeRule.onRoot().captureRoboImage(filePath = screenshotPath("tutorial_permissions_font_1_5x.png"))
+    }
+
+    private fun samplePermissionsState(): TutorialPermissionsUiState = TutorialPermissionsUiState(
+        currentPage = PERMISSIONS_PAGE_INDEX,
+        permissions = RuntimePermissionSnapshot(
+            locationGranted = true,
+            activityRecognitionStatus = PermissionStatus.NOT_GRANTED,
+            notificationsStatus = PermissionStatus.GRANTED,
+            healthConnectAvailability = HealthConnectAvailabilityUi.AVAILABLE,
+            healthConnectGrantedCount = 4,
+            healthConnectRequiredCount = 8,
+        ),
+    )
 
     private fun sampleDashboardContent(): DashboardContent {
         val profile = UserProfile(

@@ -1,6 +1,9 @@
 package com.pulsetrack.feature.dashboard
 
+import android.Manifest
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -15,9 +18,11 @@ import com.pulsetrack.feature.dashboard.model.ProfileAction
 import com.pulsetrack.feature.dashboard.ui.DashboardScreen
 import com.pulsetrack.feature.dashboard.ui.OnboardingScreen
 import com.pulsetrack.feature.dashboard.ui.ProfileSettingsScreen
+import com.pulsetrack.feature.dashboard.ui.TutorialPermissionsScreen
 import com.pulsetrack.feature.dashboard.viewmodel.DashboardViewModel
 import com.pulsetrack.feature.dashboard.viewmodel.OnboardingViewModel
 import com.pulsetrack.feature.dashboard.viewmodel.ProfileViewModel
+import com.pulsetrack.feature.dashboard.viewmodel.TutorialPermissionsViewModel
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -29,6 +34,9 @@ data object ProfileSettingsRoute
 @Serializable
 data object OnboardingRoute
 
+@Serializable
+data object TutorialPermissionsRoute
+
 fun NavGraphBuilder.dashboardNavGraph(
     onNavigateToTracking: () -> Unit,
     onNavigateToHydration: () -> Unit,
@@ -36,6 +44,8 @@ fun NavGraphBuilder.dashboardNavGraph(
     onNavigateToProfile: () -> Unit,
     onNavigateBack: () -> Unit,
     onOnboardingFinished: () -> Unit = onNavigateBack,
+    onOpenTutorial: () -> Unit = {},
+    onTutorialFinished: () -> Unit = onNavigateBack,
 ) {
     composable<DashboardRoute> {
         DashboardScreenRoute(
@@ -49,12 +59,20 @@ fun NavGraphBuilder.dashboardNavGraph(
     composable<ProfileSettingsRoute> {
         ProfileSettingsScreenRoute(
             onNavigateBack = onNavigateBack,
+            onOpenTutorial = onOpenTutorial,
         )
     }
 
     composable<OnboardingRoute> {
         OnboardingScreenRoute(
             onFinished = onOnboardingFinished,
+        )
+    }
+
+    composable<TutorialPermissionsRoute> {
+        TutorialPermissionsScreenRoute(
+            onFinished = onTutorialFinished,
+            onNavigateBack = null,
         )
     }
 }
@@ -85,6 +103,7 @@ fun DashboardScreenRoute(
 fun ProfileSettingsScreenRoute(
     onNavigateBack: () -> Unit,
     modifier: Modifier = Modifier,
+    onOpenTutorial: () -> Unit = {},
     viewModel: ProfileViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -107,6 +126,95 @@ fun ProfileSettingsScreenRoute(
             runCatching { healthConnectPermissionLauncher.launch(requiredPermissions) }
                 .onFailure { viewModel.onAction(ProfileAction.RefreshHealthConnect) }
         },
+        onNavigateBack = onNavigateBack,
+        onOpenTutorial = onOpenTutorial,
+        modifier = modifier,
+    )
+}
+
+@Composable
+fun TutorialPermissionsScreenRoute(
+    onFinished: () -> Unit,
+    modifier: Modifier = Modifier,
+    onNavigateBack: (() -> Unit)? = null,
+    viewModel: TutorialPermissionsViewModel = hiltViewModel(),
+) {
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+
+    val multiplePermissionsLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions(),
+    ) { results ->
+        viewModel.refreshPermissions()
+        val deniedCount = results.values.count { !it }
+        if (deniedCount > 0) {
+            viewModel.setStatusMessage(
+                "Some permissions were skipped. You can enable them anytime in Settings.",
+            )
+        } else if (results.isNotEmpty()) {
+            viewModel.setStatusMessage("Permissions updated.")
+        }
+    }
+
+    val singlePermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        viewModel.refreshPermissions()
+        if (!granted) {
+            viewModel.setStatusMessage(
+                "Permission skipped. You can enable it anytime in Settings.",
+            )
+        }
+    }
+
+    val healthConnectContract = remember(viewModel) {
+        viewModel.getHealthConnectPermissionContract()
+    }
+    val healthConnectPermissions = remember(viewModel) {
+        viewModel.getRequiredHealthConnectPermissions()
+    }
+    val healthConnectLauncher = rememberLauncherForActivityResult(
+        contract = healthConnectContract,
+    ) {
+        viewModel.refreshPermissions()
+    }
+
+    TutorialPermissionsScreen(
+        state = uiState,
+        onSelectPage = viewModel::selectPage,
+        onRequestLocation = {
+            multiplePermissionsLauncher.launch(TutorialPermissionsViewModel.buildLocationPermissions())
+        },
+        onRequestActivityRecognition = {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                singlePermissionLauncher.launch(Manifest.permission.ACTIVITY_RECOGNITION)
+            } else {
+                viewModel.refreshPermissions()
+            }
+        },
+        onRequestNotifications = {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                singlePermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            } else {
+                viewModel.refreshPermissions()
+            }
+        },
+        onRequestHealthConnect = {
+            runCatching { healthConnectLauncher.launch(healthConnectPermissions) }
+                .onFailure {
+                    viewModel.refreshPermissions()
+                    viewModel.setStatusMessage("Health Connect is unavailable on this device.")
+                }
+        },
+        onRequestAllRuntime = {
+            val missing = TutorialPermissionsViewModel.buildMissingRuntimePermissions(uiState.permissions)
+            if (missing.isNotEmpty()) {
+                multiplePermissionsLauncher.launch(missing)
+            } else {
+                viewModel.refreshPermissions()
+            }
+        },
+        onDismissStatusMessage = viewModel::dismissStatusMessage,
+        onSkipOrFinish = onFinished,
         onNavigateBack = onNavigateBack,
         modifier = modifier,
     )

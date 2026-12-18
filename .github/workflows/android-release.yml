@@ -1,0 +1,111 @@
+name: Android CI & Release
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - 'v*'
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build-and-release:
+    name: Test, Build & Release APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      - name: Run unit tests and assemble debug APK
+        run: ./gradlew testDebugUnitTest assembleDebug --no-parallel
+
+      - name: Prepare versioned APK artifact
+        id: apk
+        run: |
+          set -euo pipefail
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            APK_TAG="${GITHUB_REF_NAME}"
+          else
+            APK_TAG="${GITHUB_SHA::7}"
+          fi
+          OUT_DIR="build/release-apk"
+          mkdir -p "${OUT_DIR}"
+          APK_NAME="PulseTrack-${APK_TAG}-debug.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "${OUT_DIR}/${APK_NAME}"
+          echo "apk_name=${APK_NAME}" >> "${GITHUB_OUTPUT}"
+          echo "apk_path=${OUT_DIR}/${APK_NAME}" >> "${GITHUB_OUTPUT}"
+          echo "apk_tag=${APK_TAG}" >> "${GITHUB_OUTPUT}"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: PulseTrack-APK-${{ steps.apk.outputs.apk_tag }}
+          path: ${{ steps.apk.outputs.apk_path }}
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload unit test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: unit-test-reports-${{ github.run_number }}
+          path: |
+            **/build/reports/tests/testDebugUnitTest/**
+            **/build/test-results/testDebugUnitTest/*.xml
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Publish tagged GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: PulseTrack ${{ github.ref_name }}
+          files: ${{ steps.apk.outputs.apk_path }}
+          generate_release_notes: true
+          draft: false
+          prerelease: false
+
+      - name: Update rolling latest pre-release (main)
+        if: >-
+          (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+          github.event_name == 'workflow_dispatch'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: PulseTrack Latest (${{ steps.apk.outputs.apk_tag }})
+          body: |
+            Automated sideload-ready debug APK built from `${{ github.ref_name }}` (`${{ github.sha }}`).
+
+            ### Install on Android
+            1. Download **`${{ steps.apk.outputs.apk_name }}`** below.
+            2. Open the APK on your Android 8.0+ (API 26+) device and allow installation from this source if prompted.
+            3. Launch **PulseTrack** — onboarding and all permissions are optional and skippable.
+          files: ${{ steps.apk.outputs.apk_path }}
+          draft: false
+          prerelease: true
+          make_latest: 'false'

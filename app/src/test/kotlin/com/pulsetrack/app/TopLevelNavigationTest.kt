@@ -7,6 +7,7 @@ import com.pulsetrack.app.navigation.shouldShowBottomBarForRoute
 import com.pulsetrack.feature.dashboard.DashboardRoute
 import com.pulsetrack.feature.dashboard.OnboardingRoute
 import com.pulsetrack.feature.dashboard.ProfileSettingsRoute
+import com.pulsetrack.feature.dashboard.TutorialPermissionsRoute
 import com.pulsetrack.feature.hydration.HydrationRoute
 import com.pulsetrack.feature.tracking.SessionDetailRoute
 import com.pulsetrack.feature.tracking.TrackingRoute
@@ -40,6 +41,7 @@ class TopLevelNavigationTest {
     @Test
     fun bottomBarIsHiddenOnOnboardingProfileSessionDetailAndNull() {
         assertFalse(shouldShowBottomBarForRoute(OnboardingRoute::class))
+        assertFalse(shouldShowBottomBarForRoute(TutorialPermissionsRoute::class))
         assertFalse(shouldShowBottomBarForRoute(ProfileSettingsRoute::class))
         assertFalse(shouldShowBottomBarForRoute(SessionDetailRoute::class))
         assertFalse(shouldShowBottomBarForRoute(null))

@@ -35,6 +35,7 @@ import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Route
 import androidx.compose.material.icons.outlined.Save
+import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material.icons.outlined.Sync
 import androidx.compose.material.icons.outlined.TableChart
 import androidx.compose.material3.Button
@@ -90,6 +91,7 @@ fun ProfileSettingsScreen(
     onRequestHealthConnectPermissions: () -> Unit,
     onNavigateBack: () -> Unit,
     modifier: Modifier = Modifier,
+    onOpenTutorial: () -> Unit = {},
 ) {
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -151,6 +153,7 @@ fun ProfileSettingsScreen(
                         content = state.data,
                         onAction = onAction,
                         onRequestHealthConnectPermissions = onRequestHealthConnectPermissions,
+                        onOpenTutorial = onOpenTutorial,
                     )
                 }
             }
@@ -163,6 +166,7 @@ private fun ProfileSettingsBody(
     content: ProfileSettingsContent,
     onAction: (ProfileAction) -> Unit,
     onRequestHealthConnectPermissions: () -> Unit,
+    onOpenTutorial: () -> Unit,
 ) {
     LazyColumn(
         modifier = Modifier
@@ -214,6 +218,10 @@ private fun ProfileSettingsBody(
                 onSyncNow = { onAction(ProfileAction.SyncHealthConnectNow) },
                 onRefresh = { onAction(ProfileAction.RefreshHealthConnect) },
             )
+        }
+
+        item(key = "tutorial_permissions", contentType = "tutorial_permissions") {
+            TutorialPermissionsEntryCard(onOpenTutorial = onOpenTutorial)
         }
 
         item(key = "about_pulsetrack", contentType = "about_pulsetrack") {
@@ -976,6 +984,41 @@ private fun HealthConnectCard(
                     Text("Recheck Availability")
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun TutorialPermissionsEntryCard(
+    onOpenTutorial: () -> Unit,
+) {
+    PulseCard {
+        CardHeaderRow(
+            title = "App Tutorial & Permissions",
+            icon = Icons.Outlined.Shield,
+            accentColor = PulseTheme.colors.elevation,
+            trailingText = "GUIDE",
+        )
+        Spacer(modifier = Modifier.height(PulseSpacing.xs))
+        Text(
+            text = "Review PulseTrack's feature walkthrough or manage optional location, activity, notification, and Health Connect permissions.",
+            style = MaterialTheme.typography.bodySmall,
+            color = PulseTheme.colors.mutedText,
+        )
+        Spacer(modifier = Modifier.height(PulseSpacing.sm))
+        OutlinedButton(
+            onClick = onOpenTutorial,
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = 48.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Outlined.Shield,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(modifier = Modifier.width(PulseSpacing.xs))
+            Text("Open Tutorial & Permissions Hub", maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

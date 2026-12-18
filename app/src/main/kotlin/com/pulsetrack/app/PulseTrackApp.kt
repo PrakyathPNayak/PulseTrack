@@ -35,6 +35,7 @@ import com.pulsetrack.core.designsystem.theme.PulseTheme
 import com.pulsetrack.feature.dashboard.DashboardRoute
 import com.pulsetrack.feature.dashboard.OnboardingRoute
 import com.pulsetrack.feature.dashboard.ProfileSettingsRoute
+import com.pulsetrack.feature.dashboard.TutorialPermissionsRoute
 import com.pulsetrack.feature.dashboard.dashboardNavGraph
 import com.pulsetrack.feature.hydration.hydrationNavGraph
 import com.pulsetrack.feature.tracking.SessionDetailRoute
@@ -94,11 +95,32 @@ fun PulseTrackApp(
     }
     val finishOnboarding: () -> Unit = remember(navController) {
         {
-            navController.navigate(DashboardRoute) {
+            navController.navigate(TutorialPermissionsRoute) {
                 popUpTo<OnboardingRoute> {
                     inclusive = true
                 }
                 launchSingleTop = true
+            }
+        }
+    }
+    val openTutorial: () -> Unit = remember(navController) {
+        {
+            navController.navigate(TutorialPermissionsRoute) {
+                launchSingleTop = true
+            }
+        }
+    }
+    val finishTutorial: () -> Unit = remember(navController) {
+        {
+            if (navController.previousBackStackEntry != null) {
+                navController.navigateUp()
+            } else {
+                navController.navigate(DashboardRoute) {
+                    popUpTo<TutorialPermissionsRoute> {
+                        inclusive = true
+                    }
+                    launchSingleTop = true
+                }
             }
         }
     }
@@ -133,6 +155,8 @@ fun PulseTrackApp(
                 onNavigateToProfile = navigateToProfile,
                 onNavigateBack = navigateBack,
                 onOnboardingFinished = finishOnboarding,
+                onOpenTutorial = openTutorial,
+                onTutorialFinished = finishTutorial,
             )
             trackingNavGraph(
                 onNavigateToSessionDetail = navigateToSessionDetail,
