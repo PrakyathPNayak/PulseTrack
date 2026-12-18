@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application>
+        <receiver
+            android:name=".QuickWaterWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_quick_water_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/quick_water_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".DailyTelemetryWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_daily_telemetry_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/daily_telemetry_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".ActiveUtilityWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_active_utility_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/active_utility_widget_info" />
+        </receiver>
+    </application>
+
+</manifest>

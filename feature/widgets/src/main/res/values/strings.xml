@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_quick_water_label">PulseTrack Quick Water</string>
+    <string name="widget_quick_water_description">Track net daily hydration and log +250 mL or +500 mL with one tap.</string>
+
+    <string name="widget_daily_telemetry_label">PulseTrack Daily Telemetry</string>
+    <string name="widget_daily_telemetry_description">View today\'s steps, active calories, and elevation gain at a glance.</string>
+
+    <string name="widget_active_utility_label">PulseTrack Active Utility</string>
+    <string name="widget_active_utility_description">Monitor and toggle your pinned workout timer or stopwatch from the home screen.</string>
+</resources>
