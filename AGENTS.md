@@ -4,7 +4,7 @@ PulseTrack is a modular Android fitness, hydration, and training utility applica
 
 ## Technology Stack
 
-- **Language & Compiler**: Kotlin 2.0.21, KSP 2.0.21-1.0.28, JVM Target 17 (JDK 21 toolchain via `org.gradle.java.home=/usr/lib/jvm/java-21-openjdk-amd64`)
+- **Language & Compiler**: Kotlin 2.0.21, KSP 2.0.21-1.0.28, JVM Target 17 (JDK 17 toolchain via `org.gradle.java.home=/usr/lib/jvm/java-17-openjdk-amd64`)
 - **Build**: AGP 8.7.3, Gradle 8.11.1, Version Catalog (`gradle/libs.versions.toml`), `compileSdk = 35`, `minSdk = 26`, `targetSdk = 35`
 - **UI**: Jetpack Compose (BOM 2024.10.01), Material 3, Material Icons Extended, `kotlinx.collections.immutable`
 - **Navigation**: Navigation Compose 2.8+ with Kotlinx Serialization type-safe routes
@@ -53,4 +53,4 @@ Run `./gradlew recordRoborazziDebug` to generate/update screenshots and inspect 
 - Use **single-line Conventional Commits only**: `type(scope): short imperative summary` (maximum 72 characters).
 - Allowed types: `feat`, `fix`, `refactor`, `test`, `docs`, `chore`, `perf`, `style`, `build`, `ci`.
 - **STRICTLY FORBIDDEN**: multi-line commit bodies, bulleted changelogs, or any `Co-Authored-By:` / AI attribution trailers.
-- Always run `./gradlew assembleDebug testDebugUnitTest` (and `recordRoborazziDebug` for UI changes) using Java 21 before committing.
+- Always run `./gradlew assembleDebug testDebugUnitTest` (and `recordRoborazziDebug` for UI changes) using Java 17 (`JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64`) before committing.

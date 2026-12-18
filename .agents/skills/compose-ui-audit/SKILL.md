@@ -13,7 +13,7 @@ description: Audit Compose screens and design system components visually with Ro
    - `*_font_1_5x.png` (`@Config(qualifiers = "w411dp-h891dp-xxhdpi-fontscale150")` or `CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = 1.5f))`)
 3. Run:
    ```bash
-   JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64 ./gradlew recordRoborazziDebug
+   JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64 ./gradlew recordRoborazziDebug
    ```
 4. Inspect generated PNGs for:
    - Text truncation, clipping, or overlapping elements at `1.5x` font scale.

@@ -1,19 +1,19 @@
 ---
 name: gradle-verify-and-commit
-description: Run Java 21 Gradle verification gates and create compliant single-line Conventional Commits.
+description: Run Java 17 Gradle verification gates and create compliant single-line Conventional Commits.
 ---
 
 # Gradle Verify and Commit Skill
 
 ## Verification Gate
-Always set Java 21 before invoking Gradle:
+Always set Java 17 before invoking Gradle:
 ```bash
-export JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64
+export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
 ./gradlew assembleDebug testDebugUnitTest
 ```
 When UI or design system files changed, also run:
 ```bash
-export JAVA_HOME=/usr/lib/jvm/java-21-openjdk-amd64
+export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
 ./gradlew recordRoborazziDebug
 ```
 
