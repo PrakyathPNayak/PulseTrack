@@ -112,6 +112,21 @@ class TrackingScreenshotTest {
     }
 
     @Test
+    fun captureTrackingDetailLight() {
+        val detailState = sampleSessionDetailState()
+        composeRule.setContent {
+            PulseTrackTheme(darkTheme = false, oledDark = false) {
+                SessionDetailScreen(
+                    state = UiState.Success(detailState),
+                    onAction = {},
+                    onNavigateBack = {},
+                )
+            }
+        }
+        composeRule.onRoot().captureRoboImage(filePath = screenshotPath("tracking_detail_light.png"))
+    }
+
+    @Test
     fun captureTrackingDetailOledDark() {
         val detailState = sampleSessionDetailState()
         composeRule.setContent {
@@ -124,6 +139,29 @@ class TrackingScreenshotTest {
             }
         }
         composeRule.onRoot().captureRoboImage(filePath = screenshotPath("tracking_detail_oled_dark.png"))
+    }
+
+    @Test
+    fun captureTrackingDetailFontScale150() {
+        val detailState = sampleSessionDetailState()
+        composeRule.setContent {
+            val currentDensity = LocalDensity.current
+            CompositionLocalProvider(
+                LocalDensity provides Density(
+                    density = currentDensity.density,
+                    fontScale = 1.5f,
+                ),
+            ) {
+                PulseTrackTheme(darkTheme = true, oledDark = true) {
+                    SessionDetailScreen(
+                        state = UiState.Success(detailState),
+                        onAction = {},
+                        onNavigateBack = {},
+                    )
+                }
+            }
+        }
+        composeRule.onRoot().captureRoboImage(filePath = screenshotPath("tracking_detail_font_1_5x.png"))
     }
 
     private fun sampleRoutePoints(): ImmutableList<LocationPoint> {

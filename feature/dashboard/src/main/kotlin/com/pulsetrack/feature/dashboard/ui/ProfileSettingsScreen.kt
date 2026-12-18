@@ -342,6 +342,7 @@ private fun BiometricProfileEditorCard(
     onAction: (ProfileAction) -> Unit,
 ) {
     val form = content.form
+    val isLargeFont = LocalDensity.current.fontScale >= 1.3f
     PulseCard {
         CardHeaderRow(
             title = "Biometric Profile",
@@ -384,34 +385,67 @@ private fun BiometricProfileEditorCard(
 
         Spacer(modifier = Modifier.height(PulseSpacing.xs))
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(PulseSpacing.xs),
-        ) {
+        if (isLargeFont) {
             OutlinedTextField(
                 value = form.ageInput,
                 onValueChange = { onAction(ProfileAction.UpdateAge(it)) },
-                label = { Text("Age (yr)", maxLines = 1) },
+                label = { Text("Age (yr)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                modifier = Modifier.weight(0.8f),
+                modifier = Modifier.fillMaxWidth(),
             )
-            OutlinedTextField(
-                value = form.dailyStepGoalInput,
-                onValueChange = { onAction(ProfileAction.UpdateStepGoal(it)) },
-                label = { Text("Step Goal", maxLines = 1) },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                modifier = Modifier.weight(1.1f),
-            )
-            OutlinedTextField(
-                value = form.dailyActiveCalorieGoalInput,
-                onValueChange = { onAction(ProfileAction.UpdateCalorieGoal(it)) },
-                label = { Text("kcal Goal", maxLines = 1) },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                modifier = Modifier.weight(1.1f),
-            )
+            Spacer(modifier = Modifier.height(PulseSpacing.xs))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(PulseSpacing.xs),
+            ) {
+                OutlinedTextField(
+                    value = form.dailyStepGoalInput,
+                    onValueChange = { onAction(ProfileAction.UpdateStepGoal(it)) },
+                    label = { Text("Step Goal", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.weight(1f),
+                )
+                OutlinedTextField(
+                    value = form.dailyActiveCalorieGoalInput,
+                    onValueChange = { onAction(ProfileAction.UpdateCalorieGoal(it)) },
+                    label = { Text("kcal Goal", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(PulseSpacing.xs),
+            ) {
+                OutlinedTextField(
+                    value = form.ageInput,
+                    onValueChange = { onAction(ProfileAction.UpdateAge(it)) },
+                    label = { Text("Age (yr)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.weight(0.8f),
+                )
+                OutlinedTextField(
+                    value = form.dailyStepGoalInput,
+                    onValueChange = { onAction(ProfileAction.UpdateStepGoal(it)) },
+                    label = { Text("Step Goal", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.weight(1.1f),
+                )
+                OutlinedTextField(
+                    value = form.dailyActiveCalorieGoalInput,
+                    onValueChange = { onAction(ProfileAction.UpdateCalorieGoal(it)) },
+                    label = { Text("kcal Goal", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.weight(1.1f),
+                )
+            }
         }
 
         Spacer(modifier = Modifier.height(PulseSpacing.sm))
