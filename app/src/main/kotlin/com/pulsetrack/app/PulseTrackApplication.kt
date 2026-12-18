@@ -7,6 +7,7 @@ import com.pulsetrack.core.database.DatabaseSeeder
 import com.pulsetrack.core.database.preferences.UserPreferencesDataStore
 import com.pulsetrack.feature.hydration.HydrationReminderScheduling
 import com.pulsetrack.feature.utility.worker.DailyCounterResetScheduler
+import com.pulsetrack.feature.widgets.worker.WidgetUpdateScheduler
 import dagger.hilt.android.HiltAndroidApp
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
@@ -33,6 +34,9 @@ class PulseTrackApplication : Application(), Configuration.Provider {
     @Inject
     lateinit var hydrationReminderScheduler: HydrationReminderScheduling
 
+    @Inject
+    lateinit var widgetUpdateScheduler: WidgetUpdateScheduler
+
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     override val workManagerConfiguration: Configuration
@@ -55,6 +59,9 @@ class PulseTrackApplication : Application(), Configuration.Provider {
                     enabled = prefs.hydrationReminderEnabled,
                     intervalMinutes = prefs.hydrationReminderIntervalMinutes,
                 )
+            }
+            runCatching {
+                widgetUpdateScheduler.schedulePeriodicRefresh()
             }
         }
     }
