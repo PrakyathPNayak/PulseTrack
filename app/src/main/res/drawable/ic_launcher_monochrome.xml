@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Clean single-color monochrome silhouette for Android 13+ Material You themed icons -->
+
+    <!-- Outer 3-segment telemetry ring -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M32.63,36.69 A27.5,27.5 0 0,1 75.37,36.69"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeWidth="2.8" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M79.67,44.14 A27.5,27.5 0 0,1 58.30,81.16"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeWidth="2.8" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M49.70,81.16 A27.5,27.5 0 0,1 28.33,44.14"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeWidth="2.8" />
+
+    <!-- Mountain / elevation peak contour -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M35.0,55.0 L44.0,44.5 L48.6,49.5 M52.0,46.0 L58.8,36.2 L73.0,55.0"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="2.6" />
+
+    <!-- Bold heartbeat pulse waveform -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M32.0,59.0 L40.0,59.0 L42.8,63.5 L48.5,45.0 L54.5,70.0 L60.2,53.0 L64.0,59.0 L76.0,59.0"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="3.8" />
+
+    <!-- Summit beacon dot -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M58.8,33.9 A2.3,2.3 0 1,0 58.8,38.5 A2.3,2.3 0 1,0 58.8,33.9 Z" />
+</vector>

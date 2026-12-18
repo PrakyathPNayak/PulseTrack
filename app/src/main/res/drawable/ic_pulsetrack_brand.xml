@@ -1,0 +1,137 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="72"
+    android:viewportHeight="72">
+
+    <!-- Standalone rounded-square PulseTrack brand mark for in-app / XML branding -->
+    <path android:pathData="M16,2 L56,2 C63.73,2 70,8.27 70,16 L70,56 C70,63.73 63.73,70 56,70 L16,70 C8.27,70 2,63.73 2,56 L2,16 C2,8.27 8.27,2 16,2 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:centerX="36"
+                android:centerY="31"
+                android:gradientRadius="46"
+                android:type="radial">
+                <item
+                    android:color="#FF151B22"
+                    android:offset="0.0" />
+                <item
+                    android:color="#FF0B0E13"
+                    android:offset="0.60" />
+                <item
+                    android:color="#FF05070A"
+                    android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Subtle border -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M16,2.5 L56,2.5 C63.46,2.5 69.5,8.54 69.5,16 L69.5,56 C69.5,63.46 63.46,69.5 56,69.5 L16,69.5 C8.54,69.5 2.5,63.46 2.5,56 L2.5,16 C2.5,8.54 8.54,2.5 16,2.5 Z"
+        android:strokeColor="#FF222B34"
+        android:strokeWidth="1.2" />
+
+    <!-- Subtle inner telemetry track ring -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M36,11.5 A24.5,24.5 0 1,0 36,60.5 A24.5,24.5 0 1,0 36,11.5 Z"
+        android:strokeAlpha="0.60"
+        android:strokeColor="#FF1C242B"
+        android:strokeWidth="1.0" />
+
+    <!-- 3-segment semantic telemetry ring (r = 24.5 centered at 36,36) -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M16.96,20.58 A24.5,24.5 0 0,1 55.04,20.58"
+        android:strokeColor="#FF06B6D4"
+        android:strokeLineCap="round"
+        android:strokeWidth="2.5" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M58.87,27.22 A24.5,24.5 0 0,1 39.83,60.20"
+        android:strokeColor="#FFA3E635"
+        android:strokeLineCap="round"
+        android:strokeWidth="2.5" />
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M32.17,60.20 A24.5,24.5 0 0,1 13.13,27.22"
+        android:strokeColor="#FFFF6B4A"
+        android:strokeLineCap="round"
+        android:strokeWidth="2.5" />
+
+    <!-- Mountain peak translucent fill -->
+    <path android:pathData="M18.6,40.0 L27.1,28.4 L31.5,33.5 L40.3,20.1 L53.4,40.0 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="36"
+                android:endY="41"
+                android:startX="36"
+                android:startY="20"
+                android:type="linear">
+                <item
+                    android:color="#5210B981"
+                    android:offset="0.0" />
+                <item
+                    android:color="#0010B981"
+                    android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Mountain peak ridge -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M18.6,40.0 L27.1,28.4 L31.5,33.5 L40.3,20.1 L53.4,40.0"
+        android:strokeColor="#FF10B981"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="2.6" />
+
+    <!-- Dark knock-out separation behind pulse -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M23.1,40.0 L26.0,44.0 L31.1,27.5 L36.4,49.8 L41.5,34.7 L45.4,40.0"
+        android:strokeColor="#FF0D1117"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="5.4" />
+
+    <!-- Heartbeat pulse waveform -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M16.4,40.0 L23.5,40.0 L26.0,44.0 L31.1,27.5 L36.4,49.8 L41.5,34.7 L44.9,40.0 L55.6,40.0"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="3.3">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:endX="55.6"
+                android:endY="40.0"
+                android:startX="16.4"
+                android:startY="40.0"
+                android:type="linear">
+                <item
+                    android:color="#FFFF6B4A"
+                    android:offset="0.0" />
+                <item
+                    android:color="#FFFF7E47"
+                    android:offset="0.42" />
+                <item
+                    android:color="#FFA3E635"
+                    android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Summit GPS beacon dot -->
+    <path
+        android:fillAlpha="0.24"
+        android:fillColor="#FFA3E635"
+        android:pathData="M40.3,16.2 A3.9,3.9 0 1,0 40.3,24.0 A3.9,3.9 0 1,0 40.3,16.2 Z" />
+    <path
+        android:fillColor="#FFA3E635"
+        android:pathData="M40.3,18.1 A2.0,2.0 0 1,0 40.3,22.1 A2.0,2.0 0 1,0 40.3,18.1 Z" />
+</vector>

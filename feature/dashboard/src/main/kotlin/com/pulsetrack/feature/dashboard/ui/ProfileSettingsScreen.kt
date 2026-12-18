@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -54,7 +55,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -62,6 +65,7 @@ import com.pulsetrack.core.designsystem.component.MetricReadout
 import com.pulsetrack.core.designsystem.component.PulseCard
 import com.pulsetrack.core.designsystem.component.PulseErrorState
 import com.pulsetrack.core.designsystem.component.PulseLoadingState
+import com.pulsetrack.core.designsystem.component.PulseTrackBrandMark
 import com.pulsetrack.core.designsystem.theme.PulseSpacing
 import com.pulsetrack.core.designsystem.theme.PulseTheme
 import com.pulsetrack.core.model.Gender
@@ -161,7 +165,9 @@ private fun ProfileSettingsBody(
     onRequestHealthConnectPermissions: () -> Unit,
 ) {
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag("profile_settings_list"),
         contentPadding = PaddingValues(
             horizontal = PulseSpacing.md,
             vertical = PulseSpacing.sm,
@@ -208,6 +214,10 @@ private fun ProfileSettingsBody(
                 onSyncNow = { onAction(ProfileAction.SyncHealthConnectNow) },
                 onRefresh = { onAction(ProfileAction.RefreshHealthConnect) },
             )
+        }
+
+        item(key = "about_pulsetrack", contentType = "about_pulsetrack") {
+            AboutPulseTrackCard()
         }
     }
 
@@ -967,5 +977,123 @@ private fun HealthConnectCard(
                 }
             }
         }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AboutPulseTrackCard() {
+    val isLargeFont = LocalDensity.current.fontScale >= 1.3f
+
+    PulseCard {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(PulseSpacing.sm),
+        ) {
+            PulseTrackBrandMark(
+                size = if (isLargeFont) 48.dp else 54.dp,
+                contentDescription = "PulseTrack brand emblem",
+            )
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(PulseSpacing.xxs),
+            ) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(PulseSpacing.xs),
+                    verticalArrangement = Arrangement.spacedBy(PulseSpacing.xxs),
+                ) {
+                    Text(
+                        text = "PulseTrack",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    StatusPill(
+                        text = "v1.0.0",
+                        color = PulseTheme.colors.elevation,
+                    )
+                }
+                Text(
+                    text = "Offline-first telemetry, fitness & utility studio",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = PulseTheme.colors.mutedText,
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(PulseSpacing.sm))
+        HorizontalDivider(color = PulseTheme.colors.cardBorder)
+        Spacer(modifier = Modifier.height(PulseSpacing.sm))
+
+        Column(verticalArrangement = Arrangement.spacedBy(PulseSpacing.xs)) {
+            AboutSpecRow(
+                label = "Version",
+                value = "v1.0.0",
+                accentColor = PulseTheme.colors.calories,
+                useTabularNumerals = true,
+            )
+            AboutSpecRow(
+                label = "Architecture",
+                value = "100% Local SQLite & DataStore • Privacy-First",
+                accentColor = PulseTheme.colors.steps,
+            )
+            AboutSpecRow(
+                label = "Telemetry Engine",
+                value = "ACSM • Mifflin-St Jeor • 2.5m Barometric Hysteresis",
+                accentColor = PulseTheme.colors.elevation,
+                useTabularNumerals = true,
+            )
+            AboutSpecRow(
+                label = "Maps & Sync",
+                value = "OpenStreetMap / Offline Tiles • Health Connect",
+                accentColor = PulseTheme.colors.hydration,
+            )
+        }
+    }
+}
+
+@Composable
+private fun AboutSpecRow(
+    label: String,
+    value: String,
+    accentColor: Color,
+    useTabularNumerals: Boolean = false,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(PulseTheme.colors.elevatedSurface)
+            .border(1.dp, PulseTheme.colors.cardBorder, RoundedCornerShape(10.dp))
+            .padding(horizontal = PulseSpacing.sm, vertical = PulseSpacing.xs),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(PulseSpacing.xs),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(7.dp)
+                    .clip(CircleShape)
+                    .background(accentColor),
+            )
+            Text(
+                text = label,
+                style = PulseTheme.metricTypography.metricLabel,
+                color = PulseTheme.colors.mutedText,
+            )
+        }
+        Text(
+            text = value,
+            style = if (useTabularNumerals) {
+                MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum")
+            } else {
+                MaterialTheme.typography.bodyMedium
+            },
+            color = MaterialTheme.colorScheme.onSurface,
+        )
     }
 }

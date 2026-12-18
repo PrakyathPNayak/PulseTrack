@@ -3,7 +3,9 @@ package com.pulsetrack.feature.dashboard
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.unit.Density
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.pulsetrack.core.designsystem.theme.PulseTrackTheme
@@ -170,6 +172,50 @@ class DashboardScreenshotTest {
             }
         }
         composeRule.onRoot().captureRoboImage(filePath = screenshotPath("profile_font_1_5x.png"))
+    }
+
+    @Test
+    fun captureProfileAboutOledDark() {
+        val state = UiState.Success(sampleProfileSettingsContent())
+        composeRule.setContent {
+            PulseTrackTheme(darkTheme = true, oledDark = true) {
+                ProfileSettingsScreen(
+                    state = state,
+                    onAction = {},
+                    onRequestHealthConnectPermissions = {},
+                    onNavigateBack = {},
+                )
+            }
+        }
+        composeRule.onNodeWithTag("profile_settings_list").performScrollToKey("about_pulsetrack")
+        composeRule.waitForIdle()
+        composeRule.onRoot().captureRoboImage(filePath = screenshotPath("profile_about_oled_dark.png"))
+    }
+
+    @Test
+    fun captureProfileAboutFontScale150() {
+        val state = UiState.Success(sampleProfileSettingsContent())
+        composeRule.setContent {
+            val currentDensity = LocalDensity.current
+            CompositionLocalProvider(
+                LocalDensity provides Density(
+                    density = currentDensity.density,
+                    fontScale = 1.5f,
+                ),
+            ) {
+                PulseTrackTheme(darkTheme = true, oledDark = true) {
+                    ProfileSettingsScreen(
+                        state = state,
+                        onAction = {},
+                        onRequestHealthConnectPermissions = {},
+                        onNavigateBack = {},
+                    )
+                }
+            }
+        }
+        composeRule.onNodeWithTag("profile_settings_list").performScrollToKey("about_pulsetrack")
+        composeRule.waitForIdle()
+        composeRule.onRoot().captureRoboImage(filePath = screenshotPath("profile_about_font_1_5x.png"))
     }
 
     private fun sampleDashboardContent(): DashboardContent {

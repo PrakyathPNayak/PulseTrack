@@ -1,4 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">PulseTrack</string>
+    <string name="app_tagline">Offline-first telemetry, fitness &amp; utility studio</string>
+    <string name="app_description">Offline-first fitness telemetry, biometric calorie and hydration tracking, GPS route mapping, and workout utility studio — 100% local and privacy-first.</string>
+
+    <!-- Notification Channels -->
+    <string name="notification_channel_tracking_name">Active Workout Telemetry</string>
+    <string name="notification_channel_tracking_description">Live GPS, pace, barometric elevation, and step updates during active workouts.</string>
+    <string name="notification_channel_hydration_name">Hydration Reminders</string>
+    <string name="notification_channel_hydration_description">Smart fluid intake nudges calibrated to your daily hydration goal.</string>
+    <string name="notification_channel_timers_name">Utility Studio Timers</string>
+    <string name="notification_channel_timers_description">HIIT interval cues, countdown alerts, and lap stopwatch notifications.</string>
+
+    <!-- App Metadata Labels -->
+    <string name="about_app_architecture">100% Local SQLite &amp; DataStore • Privacy-First</string>
+    <string name="about_app_telemetry_engine">ACSM • Mifflin-St Jeor • 2.5m Barometric Hysteresis</string>
+    <string name="about_app_maps_sync">OpenStreetMap / Offline Tiles • Health Connect</string>
 </resources>

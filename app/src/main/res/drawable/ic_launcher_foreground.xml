@@ -1,0 +1,125 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!--
+        All foreground artwork sits cleanly inside [25, 83], well within the
+        Android adaptive icon 66dp safe zone ([21, 87]) so zero clipping occurs
+        across circle, squircle, teardrop, and rounded-square masks.
+    -->
+
+    <!-- Outer 3-segment semantic telemetry ring (r = 27.5 centered at 54,54) -->
+    <!-- Top arc: Hydration Cyan (#06B6D4) -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M32.63,36.69 A27.5,27.5 0 0,1 75.37,36.69"
+        android:strokeColor="#FF06B6D4"
+        android:strokeLineCap="round"
+        android:strokeWidth="2.6" />
+
+    <!-- Bottom-right arc: Electric Lime (#A3E635) -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M79.67,44.14 A27.5,27.5 0 0,1 58.30,81.16"
+        android:strokeColor="#FFA3E635"
+        android:strokeLineCap="round"
+        android:strokeWidth="2.6" />
+
+    <!-- Bottom-left arc: Coral Orange (#FF6B4A) -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M49.70,81.16 A27.5,27.5 0 0,1 28.33,44.14"
+        android:strokeColor="#FFFF6B4A"
+        android:strokeLineCap="round"
+        android:strokeWidth="2.6" />
+
+    <!-- Translucent Emerald Teal mountain / elevation fill -->
+    <path android:pathData="M34.5,58.5 L44.0,45.5 L49.0,51.2 L58.8,36.2 L73.5,58.5 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="54"
+                android:endY="59.5"
+                android:startX="54"
+                android:startY="36"
+                android:type="linear">
+                <item
+                    android:color="#5210B981"
+                    android:offset="0.0" />
+                <item
+                    android:color="#1A10B981"
+                    android:offset="0.68" />
+                <item
+                    android:color="#0010B981"
+                    android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Stylized ascending route / mountain peak ridge (Emerald Teal #10B981) -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M34.5,58.5 L44.0,45.5 L49.0,51.2 L58.8,36.2 L73.5,58.5"
+        android:strokeColor="#FF10B981"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="2.8" />
+
+    <!-- Subtle sunlit elevation facet inside main summit -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M58.8,36.2 L56.0,47.0 L60.2,51.0"
+        android:strokeAlpha="0.60"
+        android:strokeColor="#FF34D399"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="1.5" />
+
+    <!-- Subtle dark separation halo where pulse crosses mountain contour -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M39.5,58.5 L42.8,63.0 L48.5,44.5 L54.5,69.5 L60.2,52.5 L64.5,58.5"
+        android:strokeColor="#FF0D1117"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="6.0" />
+
+    <!-- Dynamic heartbeat pulse waveform (Coral Orange #FF6B4A -> Electric Lime #A3E635) -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M32.0,58.5 L40.0,58.5 L42.8,63.0 L48.5,44.5 L54.5,69.5 L60.2,52.5 L64.0,58.5 L76.0,58.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="3.6">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:endX="76"
+                android:endY="58.5"
+                android:startX="32"
+                android:startY="58.5"
+                android:type="linear">
+                <item
+                    android:color="#FFFF6B4A"
+                    android:offset="0.0" />
+                <item
+                    android:color="#FFFF7E47"
+                    android:offset="0.42" />
+                <item
+                    android:color="#FFA3E635"
+                    android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Summit GPS / elevation beacon dot -->
+    <path
+        android:fillAlpha="0.24"
+        android:fillColor="#FFA3E635"
+        android:pathData="M58.8,31.9 A4.3,4.3 0 1,0 58.8,40.5 A4.3,4.3 0 1,0 58.8,31.9 Z" />
+    <path
+        android:fillColor="#FFA3E635"
+        android:pathData="M58.8,34.0 A2.2,2.2 0 1,0 58.8,38.4 A2.2,2.2 0 1,0 58.8,34.0 Z" />
+</vector>
