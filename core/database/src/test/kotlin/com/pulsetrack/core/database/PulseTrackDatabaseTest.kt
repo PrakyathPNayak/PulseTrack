@@ -118,6 +118,116 @@ class PulseTrackDatabaseTest {
 
         database.trackingDao().deleteSession(sessionId)
         assertTrue(database.trackingDao().getLocationPoints(sessionId).isEmpty())
+        assertTrue(database.trackingDao().observeAllLocationPoints().first().isEmpty())
+    }
+
+    @Test
+    fun `tracking dao updates metadata and filters sessions and location points by range`() = runTest {
+        val dao = database.trackingDao()
+        val s1 = dao.insertSession(
+            TrackingSessionEntity(
+                activityType = ActivityType.WALKING.name,
+                startedAtEpochMs = 10_000L,
+                endedAtEpochMs = 20_000L,
+                activeDurationMs = 10_000L,
+                distanceMeters = 1_200.0,
+                steps = 1_500,
+                elevationGainMeters = 15.0,
+                elevationLossMeters = 12.0,
+                activeCaloriesKcal = 80.0,
+                averagePaceSecPerKm = 500.0,
+                maxSpeedMps = 2.0,
+                elevationSource = ElevationSource.GPS.name,
+                isCompleted = true,
+                notes = "Initial note",
+                title = "Morning Walk",
+                movingDurationMs = 9_500L,
+            ),
+        )
+        val s2 = dao.insertSession(
+            TrackingSessionEntity(
+                activityType = ActivityType.RUNNING.name,
+                startedAtEpochMs = 50_000L,
+                endedAtEpochMs = 80_000L,
+                activeDurationMs = 30_000L,
+                distanceMeters = 5_000.0,
+                steps = 5_200,
+                elevationGainMeters = 40.0,
+                elevationLossMeters = 35.0,
+                activeCaloriesKcal = 340.0,
+                averagePaceSecPerKm = 310.0,
+                maxSpeedMps = 4.5,
+                elevationSource = ElevationSource.BAROMETER.name,
+                isCompleted = true,
+                notes = "",
+                title = "Evening Run",
+                movingDurationMs = 28_000L,
+                perceivedEffort = 7,
+            ),
+        )
+
+        dao.insertLocationPoints(
+            listOf(
+                LocationPointEntity(
+                    sessionId = s1,
+                    latitude = 37.77,
+                    longitude = -122.41,
+                    altitudeMeters = 10.0,
+                    barometricAltitudeMeters = null,
+                    accuracyMeters = 5f,
+                    speedMps = 1.5f,
+                    recordedAtEpochMs = 12_000L,
+                    isMaskedByPrivacyZone = false,
+                ),
+                LocationPointEntity(
+                    sessionId = s2,
+                    latitude = 37.78,
+                    longitude = -122.42,
+                    altitudeMeters = 20.0,
+                    barometricAltitudeMeters = null,
+                    accuracyMeters = 4f,
+                    speedMps = 3.5f,
+                    recordedAtEpochMs = 60_000L,
+                    isMaskedByPrivacyZone = false,
+                ),
+                LocationPointEntity(
+                    sessionId = s2,
+                    latitude = 37.79,
+                    longitude = -122.43,
+                    altitudeMeters = 25.0,
+                    barometricAltitudeMeters = null,
+                    accuracyMeters = 4f,
+                    speedMps = 3.8f,
+                    recordedAtEpochMs = 75_000L,
+                    isMaskedByPrivacyZone = false,
+                ),
+            ),
+        )
+
+        dao.updateSessionMetadata(
+            sessionId = s1,
+            title = "Tempo Park Run",
+            activityType = ActivityType.RUNNING.name,
+            notes = "Felt strong",
+            perceivedEffort = 9,
+        )
+        val updated = dao.getSessionById(s1)
+        assertNotNull(updated)
+        assertEquals("Tempo Park Run", updated?.title)
+        assertEquals(ActivityType.RUNNING.name, updated?.activityType)
+        assertEquals("Felt strong", updated?.notes)
+        assertEquals(9, updated?.perceivedEffort)
+
+        val rangeSessions = dao.observeSessionsInRange(40_000L, 90_000L).first()
+        assertEquals(listOf(s2), rangeSessions.map { it.id })
+
+        val allPoints = dao.observeAllLocationPoints().first()
+        assertEquals(3, allPoints.size)
+        assertEquals(listOf(12_000L, 60_000L, 75_000L), allPoints.map { it.recordedAtEpochMs })
+
+        val rangePoints = dao.observeLocationPointsInRange(50_000L, 70_000L).first()
+        assertEquals(1, rangePoints.size)
+        assertEquals(60_000L, rangePoints.first().recordedAtEpochMs)
     }
 
     @Test

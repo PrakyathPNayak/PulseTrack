@@ -73,6 +73,7 @@ class TrackingViewModelTest {
             trackingDao = trackingDao,
             userProfileDao = profileDao,
             preferencesDataStore = FakePreferencesDataStore(),
+            privacyZoneDao = FakePrivacyZoneDao(),
         )
         serviceController = FakeTrackingServiceController()
         viewModel = TrackingViewModel(
@@ -273,8 +274,8 @@ internal class FakeTrackingDao : TrackingDao {
             sessionsFlow
         }
 
-    override fun observeSessionsInRange(startMs: Long, endMs: Long): Flow<List<TrackingSessionEntity>> =
-        sessionsFlow.map { list -> list.filter { it.startedAtEpochMs in startMs..endMs } }
+    override fun observeSessionsInRange(startEpochMs: Long, endEpochMs: Long): Flow<List<TrackingSessionEntity>> =
+        sessionsFlow.map { list -> list.filter { it.startedAtEpochMs in startEpochMs..endEpochMs } }
 
     override fun observeSessionById(sessionId: Long): Flow<TrackingSessionEntity?> =
         sessionsFlow.map { list -> list.firstOrNull { it.id == sessionId } }
@@ -296,12 +297,47 @@ internal class FakeTrackingDao : TrackingDao {
         sessionsFlow.value = sessionsFlow.value.map { if (it.id == session.id) session else it }
     }
 
+    override suspend fun updateSessionMetadata(
+        sessionId: Long,
+        title: String,
+        activityType: String,
+        notes: String,
+        perceivedEffort: Int?,
+    ) {
+        sessionsFlow.value = sessionsFlow.value.map { session ->
+            if (session.id == sessionId) {
+                session.copy(
+                    title = title,
+                    activityType = activityType,
+                    notes = notes,
+                    perceivedEffort = perceivedEffort,
+                )
+            } else {
+                session
+            }
+        }
+    }
+
     override suspend fun deleteSession(sessionId: Long) {
         sessionsFlow.value = sessionsFlow.value.filterNot { it.id == sessionId }
+        pointsBySession.value = pointsBySession.value - sessionId
     }
 
     override fun observeLocationPoints(sessionId: Long): Flow<List<LocationPointEntity>> =
         pointsBySession.map { it[sessionId].orEmpty() }
+
+    override fun observeAllLocationPoints(): Flow<List<LocationPointEntity>> =
+        pointsBySession.map { map -> map.values.flatten().sortedBy { it.recordedAtEpochMs } }
+
+    override fun observeLocationPointsInRange(
+        startEpochMs: Long,
+        endEpochMs: Long,
+    ): Flow<List<LocationPointEntity>> =
+        pointsBySession.map { map ->
+            map.values.flatten()
+                .filter { it.recordedAtEpochMs in startEpochMs..endEpochMs }
+                .sortedBy { it.recordedAtEpochMs }
+        }
 
     override suspend fun getLocationPoints(sessionId: Long): List<LocationPointEntity> =
         pointsBySession.value[sessionId].orEmpty()

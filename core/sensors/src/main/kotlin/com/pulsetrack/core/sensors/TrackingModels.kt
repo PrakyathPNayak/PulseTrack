@@ -4,16 +4,7 @@ import androidx.compose.runtime.Immutable
 import com.pulsetrack.core.model.LocationPoint
 import com.pulsetrack.core.model.TrackingSession
 
-@Immutable
-data class TrackingLap(
-    val lapNumber: Int,
-    val lapDurationMs: Long,
-    val totalElapsedMs: Long,
-    val lapDistanceMeters: Double,
-    val totalDistanceMeters: Double,
-    val lapPaceSecPerKm: Double,
-    val recordedAtEpochMs: Long,
-)
+typealias TrackingLap = com.pulsetrack.core.model.TrackingLap
 
 @Immutable
 data class GpsSample(

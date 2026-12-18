@@ -9,6 +9,7 @@ import com.pulsetrack.core.model.ElevationSource
 import com.pulsetrack.core.model.Gender
 import com.pulsetrack.core.model.LiveTrackingMetrics
 import com.pulsetrack.core.model.LocationPoint
+import com.pulsetrack.core.model.SessionKind
 import com.pulsetrack.core.model.TrackingSession
 import com.pulsetrack.core.model.TrackingStatus
 import kotlinx.collections.immutable.toImmutableList
@@ -24,6 +25,9 @@ class TrackingStateMachine(
     private val maxGpsAccuracyMeters: Float = DEFAULT_MAX_GPS_ACCURACY_METERS,
     private val maxPlausibleSpeedMps: Double = DEFAULT_MAX_PLAUSIBLE_SPEED_MPS,
     private val gpsStaleTimeoutMs: Long = DEFAULT_GPS_STALE_TIMEOUT_MS,
+    private val autoPauseSpeedThresholdMps: Double = DEFAULT_AUTO_PAUSE_SPEED_THRESHOLD_MPS,
+    private val autoResumeSpeedThresholdMps: Double = DEFAULT_AUTO_RESUME_SPEED_THRESHOLD_MPS,
+    private val autoPauseDelayMs: Long = DEFAULT_AUTO_PAUSE_DELAY_MS,
 ) {
     private val barometerSmoother = ElevationSmoother(deadbandMeters = elevationDeadbandMeters)
     private val gpsElevationSmoother = ElevationSmoother(deadbandMeters = elevationDeadbandMeters)
@@ -38,12 +42,18 @@ class TrackingStateMachine(
     private var status: TrackingStatus = TrackingStatus.IDLE
     private var sessionId: Long? = null
     private var activityType: ActivityType = ActivityType.WALKING
+    private var sessionKindInternal: SessionKind = SessionKind.ACTIVITY_SESSION
     private var autoTagActivity: Boolean = true
     private var startedAtEpochMsInternal: Long? = null
 
-    // Monotonic active time bookkeeping
+    // Monotonic active & moving time bookkeeping
     private var accumulatedActiveMs: Long = 0L
     private var activeSegmentStartRealtimeMs: Long? = null
+    private var accumulatedMovingMs: Long = 0L
+    private var movingSegmentStartRealtimeMs: Long? = null
+    private var autoPauseEnabledInternal: Boolean = true
+    private var isAutoPausedInternal: Boolean = false
+    private var lowSpeedSinceRealtimeMs: Long? = null
 
     // Telemetry accumulators
     private var totalDistanceMeters: Double = 0.0
@@ -124,6 +134,20 @@ class TrackingStateMachine(
         autoTagActivity = enabled
     }
 
+    fun setAutoPauseEnabled(enabled: Boolean): LiveTrackingMetrics {
+        autoPauseEnabledInternal = enabled
+        if (!enabled) {
+            lowSpeedSinceRealtimeMs = null
+            if (isAutoPausedInternal) {
+                isAutoPausedInternal = false
+                if (status == TrackingStatus.ACTIVE && movingSegmentStartRealtimeMs == null) {
+                    movingSegmentStartRealtimeMs = clock.elapsedRealtimeMs()
+                }
+            }
+        }
+        return buildSnapshot()
+    }
+
     fun onBarometerAvailabilityChanged(available: Boolean) {
         barometerAvailable = available
         if (!available) {
@@ -142,21 +166,32 @@ class TrackingStateMachine(
         activityType: ActivityType,
         sessionId: Long? = null,
         autoTagActivity: Boolean = true,
+        sessionKind: SessionKind = SessionKind.ACTIVITY_SESSION,
+        autoPauseEnabled: Boolean = autoPauseEnabledInternal,
     ): LiveTrackingMetrics {
         resetInternalState()
+        val nowRealtime = clock.elapsedRealtimeMs()
         this.activityType = activityType
         this.sessionId = sessionId
         this.autoTagActivity = autoTagActivity
+        this.sessionKindInternal = sessionKind
+        this.autoPauseEnabledInternal = autoPauseEnabled
         this.status = TrackingStatus.ACTIVE
         this.startedAtEpochMsInternal = clock.currentTimeMs()
-        this.activeSegmentStartRealtimeMs = clock.elapsedRealtimeMs()
+        this.activeSegmentStartRealtimeMs = nowRealtime
+        this.movingSegmentStartRealtimeMs = nowRealtime
         return buildSnapshot()
     }
 
     fun pause(): LiveTrackingMetrics {
         if (status != TrackingStatus.ACTIVE) return buildSnapshot()
-        accumulatedActiveMs = computeActiveElapsedMs()
+        val nowRealtime = clock.elapsedRealtimeMs()
+        accumulatedActiveMs = computeActiveElapsedMs(nowRealtime)
         activeSegmentStartRealtimeMs = null
+        accumulatedMovingMs = computeMovingDurationMs(nowRealtime)
+        movingSegmentStartRealtimeMs = null
+        isAutoPausedInternal = false
+        lowSpeedSinceRealtimeMs = null
         status = TrackingStatus.PAUSED
         currentSpeedMps = 0.0
         currentCadenceSpmInternal = 0.0
@@ -167,7 +202,11 @@ class TrackingStateMachine(
 
     fun resume(): LiveTrackingMetrics {
         if (status != TrackingStatus.PAUSED) return buildSnapshot()
-        activeSegmentStartRealtimeMs = clock.elapsedRealtimeMs()
+        val nowRealtime = clock.elapsedRealtimeMs()
+        activeSegmentStartRealtimeMs = nowRealtime
+        movingSegmentStartRealtimeMs = nowRealtime
+        isAutoPausedInternal = false
+        lowSpeedSinceRealtimeMs = null
         status = TrackingStatus.ACTIVE
         return buildSnapshot()
     }
@@ -182,6 +221,12 @@ class TrackingStateMachine(
             if (lastGpsRealtimeMs != null && now - lastGpsRealtimeMs!! > gpsStaleTimeoutMs) {
                 if (recentStepWindow.isEmpty()) {
                     currentSpeedMps = 0.0
+                }
+            }
+            if (autoPauseEnabledInternal && !isAutoPausedInternal) {
+                val lowSince = lowSpeedSinceRealtimeMs
+                if (lowSince != null && now - lowSince >= autoPauseDelayMs) {
+                    enterAutoPause(now)
                 }
             }
         }
@@ -293,6 +338,7 @@ class TrackingStateMachine(
             totalDistanceMeters += segmentDistance
             currentSpeedMps = resolvedSpeed
             maxSpeedMpsInternal = max(maxSpeedMpsInternal, resolvedSpeed)
+            evaluateAutoPauseFromSpeed(resolvedSpeed, nowRealtime)
 
             if (dtSeconds > 0.0 && resolvedSpeed > 0.0) {
                 activeCaloriesKcal += CalorieCalculator.calculateIntervalActiveKcal(
@@ -313,6 +359,7 @@ class TrackingStateMachine(
         } else if (sample.speedMps != null && sample.speedMps >= 0f && sample.speedMps <= maxPlausibleSpeedMps) {
             currentSpeedMps = sample.speedMps.toDouble()
             maxSpeedMpsInternal = max(maxSpeedMpsInternal, currentSpeedMps)
+            evaluateAutoPauseFromSpeed(currentSpeedMps, nowRealtime)
         }
 
         lastGpsSample = sample
@@ -367,11 +414,18 @@ class TrackingStateMachine(
         return applyStepDelta(deltaSteps)
     }
 
-    fun stop(notes: String = ""): CompletedTrackingResult? {
+    fun stop(
+        notes: String = "",
+        title: String = "",
+        perceivedEffort: Int? = null,
+    ): CompletedTrackingResult? {
         if (status == TrackingStatus.IDLE) return null
 
-        val finalElapsedMs = computeActiveElapsedMs()
-        val finalAveragePace = computeAveragePaceSecPerKm(finalElapsedMs)
+        val nowRealtime = clock.elapsedRealtimeMs()
+        val finalElapsedMs = computeActiveElapsedMs(nowRealtime)
+        val finalMovingMs = computeMovingDurationMs(nowRealtime).coerceAtMost(finalElapsedMs)
+        val effectivePaceDurationMs = if (finalMovingMs > 0L) finalMovingMs else finalElapsedMs
+        val finalAveragePace = computeAveragePaceSecPerKm(effectivePaceDurationMs)
         val calibratedStride = StrideCalculator.calibrateStrideCm(
             currentStrideCm = currentStrideCm,
             gpsDistanceMeters = gpsDistanceMeters,
@@ -395,6 +449,10 @@ class TrackingStateMachine(
             elevationSource = elevationSource,
             isCompleted = true,
             notes = notes,
+            title = title,
+            sessionKind = sessionKindInternal,
+            movingDurationMs = finalMovingMs,
+            perceivedEffort = perceivedEffort?.coerceIn(1, 10),
         )
         val result = CompletedTrackingResult(
             session = completedSession,
@@ -457,12 +515,53 @@ class TrackingStateMachine(
         }
     }
 
-    private fun computeActiveElapsedMs(): Long {
+    private fun evaluateAutoPauseFromSpeed(speedMps: Double, nowRealtime: Long) {
+        if (status != TrackingStatus.ACTIVE || !autoPauseEnabledInternal) return
+        if (speedMps < autoPauseSpeedThresholdMps) {
+            if (!isAutoPausedInternal) {
+                val lowSince = lowSpeedSinceRealtimeMs
+                if (lowSince == null) {
+                    lowSpeedSinceRealtimeMs = nowRealtime
+                } else if (nowRealtime - lowSince >= autoPauseDelayMs) {
+                    enterAutoPause(nowRealtime)
+                }
+            }
+        } else if (speedMps >= autoResumeSpeedThresholdMps) {
+            lowSpeedSinceRealtimeMs = null
+            if (isAutoPausedInternal) {
+                exitAutoPause(nowRealtime)
+            }
+        } else if (!isAutoPausedInternal) {
+            lowSpeedSinceRealtimeMs = null
+        }
+    }
+
+    private fun enterAutoPause(nowRealtime: Long) {
+        accumulatedMovingMs = computeMovingDurationMs(nowRealtime)
+        movingSegmentStartRealtimeMs = null
+        isAutoPausedInternal = true
+    }
+
+    private fun exitAutoPause(nowRealtime: Long) {
+        isAutoPausedInternal = false
+        movingSegmentStartRealtimeMs = nowRealtime
+    }
+
+    private fun computeActiveElapsedMs(nowRealtime: Long = clock.elapsedRealtimeMs()): Long {
         val segmentStart = activeSegmentStartRealtimeMs
         return if (status == TrackingStatus.ACTIVE && segmentStart != null) {
-            accumulatedActiveMs + (clock.elapsedRealtimeMs() - segmentStart).coerceAtLeast(0L)
+            accumulatedActiveMs + (nowRealtime - segmentStart).coerceAtLeast(0L)
         } else {
             accumulatedActiveMs
+        }
+    }
+
+    private fun computeMovingDurationMs(nowRealtime: Long = clock.elapsedRealtimeMs()): Long {
+        val segmentStart = movingSegmentStartRealtimeMs
+        return if (status == TrackingStatus.ACTIVE && !isAutoPausedInternal && segmentStart != null) {
+            accumulatedMovingMs + (nowRealtime - segmentStart).coerceAtLeast(0L)
+        } else {
+            accumulatedMovingMs
         }
     }
 
@@ -474,7 +573,10 @@ class TrackingStateMachine(
     }
 
     private fun buildSnapshot(): LiveTrackingMetrics {
-        val elapsedMs = computeActiveElapsedMs()
+        val nowRealtime = clock.elapsedRealtimeMs()
+        val elapsedMs = computeActiveElapsedMs(nowRealtime)
+        val movingMs = computeMovingDurationMs(nowRealtime).coerceAtMost(elapsedMs)
+        val effectivePaceDurationMs = if (movingMs > 0L) movingMs else elapsedMs
         return LiveTrackingMetrics(
             sessionId = sessionId,
             activityType = activityType,
@@ -483,7 +585,7 @@ class TrackingStateMachine(
             distanceMeters = totalDistanceMeters,
             steps = totalSteps,
             currentPaceSecPerKm = TelemetryMath.speedMpsToPaceSecPerKm(currentSpeedMps),
-            averagePaceSecPerKm = computeAveragePaceSecPerKm(elapsedMs),
+            averagePaceSecPerKm = computeAveragePaceSecPerKm(effectivePaceDurationMs),
             currentSpeedMps = currentSpeedMps,
             elevationGainMeters = elevationGainMeters,
             elevationLossMeters = elevationLossMeters,
@@ -492,15 +594,24 @@ class TrackingStateMachine(
             elevationSource = elevationSource,
             gpsAccuracyMeters = gpsAccuracyMeters,
             routePoints = routePoints.toImmutableList(),
+            sessionKind = sessionKindInternal,
+            movingDurationMs = movingMs,
+            autoPauseEnabled = autoPauseEnabledInternal,
+            isAutoPaused = isAutoPausedInternal,
         )
     }
 
     private fun resetInternalState() {
         status = TrackingStatus.IDLE
         sessionId = null
+        sessionKindInternal = SessionKind.ACTIVITY_SESSION
         startedAtEpochMsInternal = null
         accumulatedActiveMs = 0L
         activeSegmentStartRealtimeMs = null
+        accumulatedMovingMs = 0L
+        movingSegmentStartRealtimeMs = null
+        isAutoPausedInternal = false
+        lowSpeedSinceRealtimeMs = null
         totalDistanceMeters = 0.0
         gpsDistanceMeters = 0.0
         totalSteps = 0
@@ -541,6 +652,9 @@ class TrackingStateMachine(
         const val DEFAULT_MAX_GPS_ACCURACY_METERS = 35f
         const val DEFAULT_MAX_PLAUSIBLE_SPEED_MPS = 25.0
         const val DEFAULT_GPS_STALE_TIMEOUT_MS = 15_000L
+        const val DEFAULT_AUTO_PAUSE_SPEED_THRESHOLD_MPS = 0.45
+        const val DEFAULT_AUTO_RESUME_SPEED_THRESHOLD_MPS = 0.75
+        const val DEFAULT_AUTO_PAUSE_DELAY_MS = 5_000L
         const val CADENCE_WINDOW_MS = 15_000L
         const val STANDARD_SEA_LEVEL_HPA = 1013.25
         private const val DEFAULT_WEIGHT_KG = 70.0

@@ -1,9 +1,11 @@
 package com.pulsetrack.core.database.entity
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import com.pulsetrack.core.model.SessionKind
 
 @Entity(tableName = "user_profiles")
 data class UserProfileEntity(
@@ -52,6 +54,10 @@ data class TrackingSessionEntity(
     val elevationSource: String,
     val isCompleted: Boolean,
     val notes: String,
+    @ColumnInfo(defaultValue = "") val title: String = "",
+    @ColumnInfo(defaultValue = "'ACTIVITY_SESSION'") val sessionKind: String = SessionKind.ACTIVITY_SESSION.name,
+    @ColumnInfo(defaultValue = "0") val movingDurationMs: Long = 0L,
+    @ColumnInfo(defaultValue = "NULL") val perceivedEffort: Int? = null,
 )
 
 @Entity(

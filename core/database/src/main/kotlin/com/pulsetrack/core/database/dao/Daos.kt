@@ -47,8 +47,8 @@ interface TrackingDao {
     @Query("SELECT * FROM tracking_sessions ORDER BY startedAtEpochMs DESC")
     fun observeAllSessions(): Flow<List<TrackingSessionEntity>>
 
-    @Query("SELECT * FROM tracking_sessions WHERE startedAtEpochMs BETWEEN :startMs AND :endMs ORDER BY startedAtEpochMs DESC")
-    fun observeSessionsInRange(startMs: Long, endMs: Long): Flow<List<TrackingSessionEntity>>
+    @Query("SELECT * FROM tracking_sessions WHERE startedAtEpochMs BETWEEN :startEpochMs AND :endEpochMs ORDER BY startedAtEpochMs DESC")
+    fun observeSessionsInRange(startEpochMs: Long, endEpochMs: Long): Flow<List<TrackingSessionEntity>>
 
     @Query("SELECT * FROM tracking_sessions WHERE id = :sessionId LIMIT 1")
     fun observeSessionById(sessionId: Long): Flow<TrackingSessionEntity?>
@@ -65,11 +65,28 @@ interface TrackingDao {
     @Update
     suspend fun updateSession(session: TrackingSessionEntity)
 
+    @Query(
+        "UPDATE tracking_sessions SET title = :title, activityType = :activityType, notes = :notes, perceivedEffort = :perceivedEffort WHERE id = :sessionId",
+    )
+    suspend fun updateSessionMetadata(
+        sessionId: Long,
+        title: String,
+        activityType: String,
+        notes: String,
+        perceivedEffort: Int?,
+    )
+
     @Query("DELETE FROM tracking_sessions WHERE id = :sessionId")
     suspend fun deleteSession(sessionId: Long)
 
     @Query("SELECT * FROM location_points WHERE sessionId = :sessionId ORDER BY recordedAtEpochMs ASC")
     fun observeLocationPoints(sessionId: Long): Flow<List<LocationPointEntity>>
+
+    @Query("SELECT * FROM location_points ORDER BY recordedAtEpochMs ASC")
+    fun observeAllLocationPoints(): Flow<List<LocationPointEntity>>
+
+    @Query("SELECT * FROM location_points WHERE recordedAtEpochMs BETWEEN :startEpochMs AND :endEpochMs ORDER BY recordedAtEpochMs ASC")
+    fun observeLocationPointsInRange(startEpochMs: Long, endEpochMs: Long): Flow<List<LocationPointEntity>>
 
     @Query("SELECT * FROM location_points WHERE sessionId = :sessionId ORDER BY recordedAtEpochMs ASC")
     suspend fun getLocationPoints(sessionId: Long): List<LocationPointEntity>

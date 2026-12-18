@@ -21,6 +21,21 @@ data class TrackingSession(
     val elevationSource: ElevationSource = ElevationSource.NONE,
     val isCompleted: Boolean = false,
     val notes: String = "",
+    val title: String = "",
+    val sessionKind: SessionKind = SessionKind.ACTIVITY_SESSION,
+    val movingDurationMs: Long = activeDurationMs,
+    val perceivedEffort: Int? = null,
+)
+
+@Immutable
+data class TrackingLap(
+    val lapNumber: Int,
+    val lapDurationMs: Long,
+    val totalElapsedMs: Long,
+    val lapDistanceMeters: Double,
+    val totalDistanceMeters: Double,
+    val lapPaceSecPerKm: Double,
+    val recordedAtEpochMs: Long,
 )
 
 @Immutable
@@ -66,4 +81,33 @@ data class LiveTrackingMetrics(
     val elevationSource: ElevationSource = ElevationSource.NONE,
     val gpsAccuracyMeters: Float? = null,
     val routePoints: ImmutableList<LocationPoint> = persistentListOf(),
+    val sessionKind: SessionKind = SessionKind.ACTIVITY_SESSION,
+    val movingDurationMs: Long = 0L,
+    val autoPauseEnabled: Boolean = true,
+    val isAutoPaused: Boolean = false,
+)
+
+@Immutable
+data class PendingSessionDraft(
+    val draftSessionId: Long = 0L,
+    val suggestedTitle: String,
+    val activityType: ActivityType,
+    val sessionKind: SessionKind = SessionKind.ACTIVITY_SESSION,
+    val startedAtEpochMs: Long,
+    val endedAtEpochMs: Long,
+    val activeDurationMs: Long,
+    val movingDurationMs: Long = activeDurationMs,
+    val distanceMeters: Double = 0.0,
+    val steps: Int = 0,
+    val elevationGainMeters: Double = 0.0,
+    val elevationLossMeters: Double = 0.0,
+    val activeCaloriesKcal: Double = 0.0,
+    val averagePaceSecPerKm: Double = 0.0,
+    val maxSpeedMps: Double = 0.0,
+    val elevationSource: ElevationSource = ElevationSource.NONE,
+    val routePoints: ImmutableList<LocationPoint> = persistentListOf(),
+    val laps: ImmutableList<TrackingLap> = persistentListOf(),
+    val calibratedStrideCm: Double = 0.0,
+    val notes: String = "",
+    val perceivedEffort: Int? = null,
 )

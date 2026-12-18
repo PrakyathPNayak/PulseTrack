@@ -524,8 +524,8 @@ private class FakeTrackingDao(
 
     override fun observeAllSessions(): Flow<List<TrackingSessionEntity>> = sessionsFlow
 
-    override fun observeSessionsInRange(startMs: Long, endMs: Long): Flow<List<TrackingSessionEntity>> =
-        sessionsFlow.map { list -> list.filter { it.startedAtEpochMs in startMs..endMs } }
+    override fun observeSessionsInRange(startEpochMs: Long, endEpochMs: Long): Flow<List<TrackingSessionEntity>> =
+        sessionsFlow.map { list -> list.filter { it.startedAtEpochMs in startEpochMs..endEpochMs } }
 
     override fun observeSessionById(sessionId: Long): Flow<TrackingSessionEntity?> =
         sessionsFlow.map { list -> list.firstOrNull { it.id == sessionId } }
@@ -538,9 +538,22 @@ private class FakeTrackingDao(
 
     override suspend fun insertSession(session: TrackingSessionEntity): Long = session.id
     override suspend fun updateSession(session: TrackingSessionEntity) = Unit
+    override suspend fun updateSessionMetadata(
+        sessionId: Long,
+        title: String,
+        activityType: String,
+        notes: String,
+        perceivedEffort: Int?,
+    ) = Unit
     override suspend fun deleteSession(sessionId: Long) = Unit
     override fun observeLocationPoints(sessionId: Long): Flow<List<LocationPointEntity>> =
         MutableStateFlow(emptyList())
+    override fun observeAllLocationPoints(): Flow<List<LocationPointEntity>> =
+        MutableStateFlow(emptyList())
+    override fun observeLocationPointsInRange(
+        startEpochMs: Long,
+        endEpochMs: Long,
+    ): Flow<List<LocationPointEntity>> = MutableStateFlow(emptyList())
     override suspend fun getLocationPoints(sessionId: Long): List<LocationPointEntity> = emptyList()
     override suspend fun insertLocationPoint(point: LocationPointEntity): Long = 0L
     override suspend fun insertLocationPoints(points: List<LocationPointEntity>) = Unit

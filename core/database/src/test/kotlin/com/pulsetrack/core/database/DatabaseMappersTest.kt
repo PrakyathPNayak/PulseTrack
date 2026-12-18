@@ -1,5 +1,6 @@
 package com.pulsetrack.core.database
 
+import com.pulsetrack.core.database.entity.TrackingSessionEntity
 import com.pulsetrack.core.database.mapper.toEntity
 import com.pulsetrack.core.database.mapper.toModel
 import com.pulsetrack.core.model.ActivityType
@@ -10,6 +11,7 @@ import com.pulsetrack.core.model.Gender
 import com.pulsetrack.core.model.HydrationLog
 import com.pulsetrack.core.model.LocationPoint
 import com.pulsetrack.core.model.PrivacyZone
+import com.pulsetrack.core.model.SessionKind
 import com.pulsetrack.core.model.TrackingSession
 import com.pulsetrack.core.model.UnitSystem
 import com.pulsetrack.core.model.UserProfile
@@ -60,6 +62,10 @@ class DatabaseMappersTest {
             elevationSource = ElevationSource.BAROMETER,
             isCompleted = true,
             notes = "Ridge loop",
+            title = "Morning Ridge Hike",
+            sessionKind = SessionKind.LOCATION_HISTORY,
+            movingDurationMs = 3_120_000L,
+            perceivedEffort = 8,
         )
         assertEquals(session, session.toEntity().toModel())
 
@@ -125,5 +131,36 @@ class DatabaseMappersTest {
             createdAtEpochMs = 5000L,
         )
         assertEquals(zone, zone.toEntity().toModel())
+    }
+
+    @Test
+    fun `legacy tracking session entity infers movingDurationMs from activeDurationMs when zero`() {
+        val legacyEntity = TrackingSessionEntity(
+            id = 42L,
+            activityType = ActivityType.RUNNING.name,
+            startedAtEpochMs = 10_000L,
+            endedAtEpochMs = 1_810_000L,
+            activeDurationMs = 1_800_000L,
+            distanceMeters = 5_000.0,
+            steps = 5_500,
+            elevationGainMeters = 50.0,
+            elevationLossMeters = 48.0,
+            activeCaloriesKcal = 350.0,
+            averagePaceSecPerKm = 360.0,
+            maxSpeedMps = 3.5,
+            elevationSource = ElevationSource.GPS.name,
+            isCompleted = true,
+            notes = "Legacy run",
+            title = "",
+            sessionKind = "UNKNOWN_KIND",
+            movingDurationMs = 0L,
+            perceivedEffort = null,
+        )
+
+        val model = legacyEntity.toModel()
+        assertEquals(1_800_000L, model.movingDurationMs)
+        assertEquals(SessionKind.ACTIVITY_SESSION, model.sessionKind)
+        assertEquals("", model.title)
+        assertEquals(null, model.perceivedEffort)
     }
 }

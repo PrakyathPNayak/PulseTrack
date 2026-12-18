@@ -100,9 +100,9 @@ internal class FakeTrackingDao(
     override fun observeAllSessions(): Flow<List<TrackingSessionEntity>> =
         sessionsFlow.map { it.sortedByDescending { s -> s.startedAtEpochMs } }
 
-    override fun observeSessionsInRange(startMs: Long, endMs: Long): Flow<List<TrackingSessionEntity>> =
+    override fun observeSessionsInRange(startEpochMs: Long, endEpochMs: Long): Flow<List<TrackingSessionEntity>> =
         sessionsFlow.map { list ->
-            list.filter { it.startedAtEpochMs in startMs..endMs }.sortedByDescending { it.startedAtEpochMs }
+            list.filter { it.startedAtEpochMs in startEpochMs..endEpochMs }.sortedByDescending { it.startedAtEpochMs }
         }
 
     override fun observeSessionById(sessionId: Long): Flow<TrackingSessionEntity?> =
@@ -124,6 +124,27 @@ internal class FakeTrackingDao(
         sessionsFlow.value = sessionsFlow.value.map { if (it.id == session.id) session else it }
     }
 
+    override suspend fun updateSessionMetadata(
+        sessionId: Long,
+        title: String,
+        activityType: String,
+        notes: String,
+        perceivedEffort: Int?,
+    ) {
+        sessionsFlow.value = sessionsFlow.value.map { session ->
+            if (session.id == sessionId) {
+                session.copy(
+                    title = title,
+                    activityType = activityType,
+                    notes = notes,
+                    perceivedEffort = perceivedEffort,
+                )
+            } else {
+                session
+            }
+        }
+    }
+
     override suspend fun deleteSession(sessionId: Long) {
         sessionsFlow.value = sessionsFlow.value.filterNot { it.id == sessionId }
         pointsMap.remove(sessionId)
@@ -131,6 +152,19 @@ internal class FakeTrackingDao(
 
     override fun observeLocationPoints(sessionId: Long): Flow<List<LocationPointEntity>> =
         MutableStateFlow(pointsMap[sessionId].orEmpty())
+
+    override fun observeAllLocationPoints(): Flow<List<LocationPointEntity>> =
+        MutableStateFlow(pointsMap.values.flatten().sortedBy { it.recordedAtEpochMs })
+
+    override fun observeLocationPointsInRange(
+        startEpochMs: Long,
+        endEpochMs: Long,
+    ): Flow<List<LocationPointEntity>> =
+        MutableStateFlow(
+            pointsMap.values.flatten()
+                .filter { it.recordedAtEpochMs in startEpochMs..endEpochMs }
+                .sortedBy { it.recordedAtEpochMs },
+        )
 
     override suspend fun getLocationPoints(sessionId: Long): List<LocationPointEntity> =
         pointsMap[sessionId].orEmpty()

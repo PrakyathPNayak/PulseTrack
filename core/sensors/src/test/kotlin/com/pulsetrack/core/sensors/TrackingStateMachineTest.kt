@@ -4,8 +4,10 @@ import com.pulsetrack.core.biometrics.ElevationSmoother
 import com.pulsetrack.core.model.ActivityType
 import com.pulsetrack.core.model.ElevationSource
 import com.pulsetrack.core.model.Gender
+import com.pulsetrack.core.model.SessionKind
 import com.pulsetrack.core.model.TrackingStatus
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -255,5 +257,112 @@ class TrackingStateMachineTest {
 
         assertEquals(ElevationSource.GPS, afterGpsClimb.elevationSource)
         assertEquals(5.0, afterGpsClimb.elevationGainMeters, 0.01)
+    }
+
+    @Test
+    fun autoPause_freezesMovingDurationAfter5sBelowThresholdAndResumesWithHysteresis() {
+        machine.onBarometerAvailabilityChanged(false)
+        machine.start(ActivityType.RUNNING, autoTagActivity = false, autoPauseEnabled = true)
+
+        // Move for 10s at 3.0 m/s
+        machine.onGpsFix(GpsSample(latitude = 37.7749, longitude = -122.4194, accuracyMeters = 5f, speedMps = 3.0f))
+        clock.advanceBy(10_000L)
+        val running = machine.onGpsFix(
+            GpsSample(latitude = 37.7752, longitude = -122.4194, accuracyMeters = 5f, speedMps = 3.0f),
+        )
+        assertFalse(running.isAutoPaused)
+        assertEquals(10_000L, running.elapsedActiveMs)
+        assertEquals(10_000L, running.movingDurationMs)
+
+        // Stop at a red light: speed drops to 0.2 m/s (< 0.45)
+        clock.advanceBy(2_000L) // t=12s -> low speed begins
+        val lowStart = machine.onGpsFix(
+            GpsSample(latitude = 37.7752, longitude = -122.4194, accuracyMeters = 5f, speedMps = 0.2f),
+        )
+        assertFalse(lowStart.isAutoPaused)
+
+        // 4s after low speed started (t=16s) -> still not auto-paused (< 5s delay)
+        clock.advanceBy(4_000L)
+        val almostPaused = machine.tick()
+        assertFalse(almostPaused.isAutoPaused)
+        assertEquals(16_000L, almostPaused.movingDurationMs)
+
+        // 1s later (t=17s, 5s of low speed) -> enters auto-pause, freezing movingDurationMs at 17s
+        clock.advanceBy(1_000L)
+        val autoPaused = machine.tick()
+        assertTrue(autoPaused.isAutoPaused)
+        assertEquals(17_000L, autoPaused.elapsedActiveMs)
+        assertEquals(17_000L, autoPaused.movingDurationMs)
+
+        // Wait 10s while stopped (t=27s): elapsed advances to 27s, moving stays frozen at 17s
+        clock.advanceBy(10_000L)
+        val stillStopped = machine.tick()
+        assertTrue(stillStopped.isAutoPaused)
+        assertEquals(27_000L, stillStopped.elapsedActiveMs)
+        assertEquals(17_000L, stillStopped.movingDurationMs)
+
+        // Drift speed 0.60 m/s inside hysteresis band [0.45, 0.75) -> remains auto-paused
+        clock.advanceBy(3_000L)
+        val hysteresis = machine.onGpsFix(
+            GpsSample(latitude = 37.77521, longitude = -122.4194, accuracyMeters = 5f, speedMps = 0.60f),
+        )
+        assertTrue(hysteresis.isAutoPaused)
+        assertEquals(30_000L, hysteresis.elapsedActiveMs)
+        assertEquals(17_000L, hysteresis.movingDurationMs)
+
+        // Resume running at 2.8 m/s (>= 0.75) -> exits auto-pause
+        clock.advanceBy(2_000L) // t=32s -> moving resumes here
+        val resumed = machine.onGpsFix(
+            GpsSample(latitude = 37.7753, longitude = -122.4194, accuracyMeters = 5f, speedMps = 2.8f),
+        )
+        assertFalse(resumed.isAutoPaused)
+        assertEquals(32_000L, resumed.elapsedActiveMs)
+        assertEquals(17_000L, resumed.movingDurationMs)
+
+        // Run 8 more seconds (t=40s) -> moving = 17s + 8s = 25s, elapsed = 40s
+        clock.advanceBy(8_000L)
+        val completed = machine.stop()
+        assertNotNull(completed)
+        assertEquals(40_000L, completed!!.session.activeDurationMs)
+        assertEquals(25_000L, completed.session.movingDurationMs)
+    }
+
+    @Test
+    fun disablingAutoPauseMidSession_resumesMovingTimerImmediately() {
+        machine.start(ActivityType.WALKING, autoTagActivity = false, autoPauseEnabled = true)
+        machine.onGpsFix(GpsSample(latitude = 37.7749, longitude = -122.4194, accuracyMeters = 5f, speedMps = 0.1f))
+        clock.advanceBy(5_000L)
+        assertTrue(machine.tick().isAutoPaused)
+        assertEquals(5_000L, machine.currentMetrics.movingDurationMs)
+
+        clock.advanceBy(10_000L) // frozen at 5s while auto-paused
+        assertEquals(5_000L, machine.tick().movingDurationMs)
+
+        // Disabling auto-pause resumes moving timer from t=15s
+        val disabled = machine.setAutoPauseEnabled(false)
+        assertFalse(disabled.autoPauseEnabled)
+        assertFalse(disabled.isAutoPaused)
+
+        clock.advanceBy(5_000L)
+        val after = machine.tick()
+        assertEquals(20_000L, after.elapsedActiveMs)
+        assertEquals(10_000L, after.movingDurationMs)
+    }
+
+    @Test
+    fun locationHistoryMode_propagatesSessionKindToLiveMetricsAndCompletedSession() {
+        val started = machine.start(
+            activityType = ActivityType.WALKING,
+            autoTagActivity = false,
+            sessionKind = SessionKind.LOCATION_HISTORY,
+        )
+        assertEquals(SessionKind.LOCATION_HISTORY, started.sessionKind)
+
+        clock.advanceBy(15_000L)
+        val completed = machine.stop(title = "Afternoon Location History")
+        assertNotNull(completed)
+        assertEquals(SessionKind.LOCATION_HISTORY, completed!!.session.sessionKind)
+        assertEquals("Afternoon Location History", completed.session.title)
+        assertEquals(15_000L, completed.session.movingDurationMs)
     }
 }

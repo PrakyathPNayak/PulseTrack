@@ -91,3 +91,17 @@ enum class InsightSeverity {
     POSITIVE,
     WARNING,
 }
+
+@Serializable
+enum class SessionKind(val displayName: String) {
+    ACTIVITY_SESSION("Activity"),
+    LOCATION_HISTORY("Location History"),
+}
+
+@Serializable
+enum class MapLayerStyle(val displayName: String) {
+    STREETS("Roads"),
+    DARK_ROADS("Dark Roads"),
+    TOPO("Topo & Trails"),
+    OFFLINE_CANVAS("Offline Grid"),
+}

@@ -4,26 +4,34 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.edit
+import com.pulsetrack.core.biometrics.StrideCalculator
+import com.pulsetrack.core.biometrics.TelemetryMath
+import com.pulsetrack.core.database.dao.PrivacyZoneDao
 import com.pulsetrack.core.database.dao.TrackingDao
 import com.pulsetrack.core.database.dao.UserProfileDao
-import com.pulsetrack.core.database.entity.TrackingSessionEntity
 import com.pulsetrack.core.database.mapper.toEntity
 import com.pulsetrack.core.database.mapper.toModel
 import com.pulsetrack.core.model.ActivityType
-import com.pulsetrack.core.model.ElevationSource
 import com.pulsetrack.core.model.Gender
 import com.pulsetrack.core.model.LiveTrackingMetrics
+import com.pulsetrack.core.model.PendingSessionDraft
+import com.pulsetrack.core.model.SessionKind
+import com.pulsetrack.core.model.TrackingSession
+import java.time.Instant
+import java.time.ZoneId
+import javax.inject.Inject
+import javax.inject.Singleton
+import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.map
-import javax.inject.Inject
-import javax.inject.Singleton
 
 /**
  * Application-scoped singleton coordinating live workout sensor fusion,
+ * Strava-style pending review drafts, passive overall location history,
  * Room session/route persistence, and automatic stride-length calibration.
  */
 @Singleton
@@ -33,6 +41,7 @@ class TrackingSessionManager @Inject constructor(
     private val trackingDao: TrackingDao,
     private val userProfileDao: UserProfileDao,
     private val preferencesDataStore: DataStore<Preferences>,
+    private val privacyZoneDao: PrivacyZoneDao,
 ) {
     private val lock = Any()
     private val stateMachine = TrackingStateMachine(clock = clock)
@@ -55,6 +64,12 @@ class TrackingSessionManager @Inject constructor(
     private val _maxSpeedMps = MutableStateFlow(0.0)
     val maxSpeedMps: StateFlow<Double> = _maxSpeedMps.asStateFlow()
 
+    private val _pendingDraft = MutableStateFlow<PendingSessionDraft?>(null)
+    val pendingDraft: StateFlow<PendingSessionDraft?> = _pendingDraft.asStateFlow()
+
+    private val _isPassiveHistoryEnabled = MutableStateFlow(false)
+    val isPassiveHistoryEnabled: StateFlow<Boolean> = _isPassiveHistoryEnabled.asStateFlow()
+
     fun refreshCapabilities(): SensorCapabilities {
         val capabilities = capabilitiesProvider.getCapabilities()
         _sensorCapabilities.value = capabilities
@@ -67,33 +82,27 @@ class TrackingSessionManager @Inject constructor(
     fun observeCalibratedStrideCm(): Flow<Double?> =
         preferencesDataStore.data.map { prefs -> prefs[KEY_CALIBRATED_STRIDE_CM] }
 
+    fun setAutoPauseEnabled(enabled: Boolean) {
+        synchronized(lock) {
+            stateMachine.setAutoPauseEnabled(enabled)
+            publishLockedState()
+        }
+    }
+
+    fun setPassiveHistoryEnabled(enabled: Boolean) {
+        _isPassiveHistoryEnabled.value = enabled
+    }
+
     suspend fun startSession(
         activityType: ActivityType,
         autoTagActivity: Boolean = true,
+        sessionKind: SessionKind = SessionKind.ACTIVITY_SESSION,
     ): Long {
         val capabilities = refreshCapabilities()
         val profile = userProfileDao.getProfile()?.toModel()
         val storedStrideCm = runCatching {
             preferencesDataStore.data.map { it[KEY_CALIBRATED_STRIDE_CM] }.firstOrNull()
         }.getOrNull()
-
-        val initialEntity = TrackingSessionEntity(
-            activityType = activityType.name,
-            startedAtEpochMs = clock.currentTimeMs(),
-            endedAtEpochMs = null,
-            activeDurationMs = 0L,
-            distanceMeters = 0.0,
-            steps = 0,
-            elevationGainMeters = 0.0,
-            elevationLossMeters = 0.0,
-            activeCaloriesKcal = 0.0,
-            averagePaceSecPerKm = 0.0,
-            maxSpeedMps = 0.0,
-            elevationSource = ElevationSource.NONE.name,
-            isCompleted = false,
-            notes = "",
-        )
-        val sessionId = trackingDao.insertSession(initialEntity)
 
         synchronized(lock) {
             stateMachine.configureUser(
@@ -105,12 +114,16 @@ class TrackingSessionManager @Inject constructor(
             stateMachine.onBarometerAvailabilityChanged(capabilities.hasBarometer)
             stateMachine.start(
                 activityType = activityType,
-                sessionId = sessionId,
+                sessionId = null,
                 autoTagActivity = autoTagActivity,
+                sessionKind = sessionKind,
             )
+            if (sessionKind == SessionKind.LOCATION_HISTORY) {
+                _isPassiveHistoryEnabled.value = true
+            }
             publishLockedState()
         }
-        return sessionId
+        return 0L
     }
 
     fun pauseSession() {
@@ -168,36 +181,207 @@ class TrackingSessionManager @Inject constructor(
         }
     }
 
-    suspend fun stopAndPersistSession(notes: String = ""): CompletedTrackingResult? {
-        val result = synchronized(lock) {
-            val completed = stateMachine.stop(notes = notes)
+    /**
+     * Stops live recording and produces a Strava-style [PendingSessionDraft] so the user can
+     * review metrics, edit title/activity/RPE/notes, and explicitly Save or Discard without
+     * forcing an untitled database write.
+     */
+    fun finishSessionForReview(zoneId: ZoneId = ZoneId.systemDefault()): PendingSessionDraft? {
+        val completed = synchronized(lock) {
+            val result = stateMachine.stop()
             publishLockedState()
-            completed
+            result
         } ?: return null
 
-        val persistedSessionId = if (result.session.id > 0L) {
-            trackingDao.updateSession(result.session.toEntity())
-            result.session.id
-        } else {
-            trackingDao.insertSession(result.session.toEntity())
+        val session = completed.session
+        if (session.sessionKind == SessionKind.LOCATION_HISTORY) {
+            _isPassiveHistoryEnabled.value = false
         }
 
-        if (result.routePoints.isNotEmpty()) {
-            val entities = result.routePoints.map { point ->
-                point.copy(sessionId = persistedSessionId).toEntity()
+        val suggestedTitle = suggestSessionTitle(
+            activityType = session.activityType,
+            sessionKind = session.sessionKind,
+            startedAtEpochMs = session.startedAtEpochMs,
+            zoneId = zoneId,
+        )
+
+        val draft = PendingSessionDraft(
+            draftSessionId = session.id,
+            suggestedTitle = suggestedTitle,
+            activityType = session.activityType,
+            sessionKind = session.sessionKind,
+            startedAtEpochMs = session.startedAtEpochMs,
+            endedAtEpochMs = session.endedAtEpochMs ?: clock.currentTimeMs(),
+            activeDurationMs = session.activeDurationMs,
+            movingDurationMs = session.movingDurationMs,
+            distanceMeters = session.distanceMeters,
+            steps = session.steps,
+            elevationGainMeters = session.elevationGainMeters,
+            elevationLossMeters = session.elevationLossMeters,
+            activeCaloriesKcal = session.activeCaloriesKcal,
+            averagePaceSecPerKm = session.averagePaceSecPerKm,
+            maxSpeedMps = session.maxSpeedMps,
+            elevationSource = session.elevationSource,
+            routePoints = completed.routePoints.toImmutableList(),
+            laps = completed.laps.toImmutableList(),
+            calibratedStrideCm = completed.calibratedStrideCm,
+            notes = session.notes,
+            perceivedEffort = session.perceivedEffort,
+        )
+        _pendingDraft.value = draft
+        return draft
+    }
+
+    /**
+     * Persists the active [PendingSessionDraft] to Room, optionally applying enabled privacy
+     * zone endpoint trimming, updates calibrated stride via [StrideCalculator], and clears the draft.
+     */
+    suspend fun commitPendingDraft(
+        title: String,
+        activityType: ActivityType,
+        notes: String,
+        perceivedEffort: Int?,
+        applyPrivacyTrimOnSave: Boolean = false,
+    ): Long? {
+        val draft = _pendingDraft.value ?: return null
+        val resolvedTitle = title.trim().ifBlank { draft.suggestedTitle }
+        val clampedEffort = perceivedEffort?.coerceIn(1, 10)
+
+        val pointsToPersist = if (applyPrivacyTrimOnSave && draft.routePoints.isNotEmpty()) {
+            val enabledZones = runCatching {
+                privacyZoneDao.getEnabledZones().map { it.toModel() }
+            }.getOrDefault(emptyList())
+            TelemetryMath.trimRouteForPrivacyZones(draft.routePoints, enabledZones)
+        } else {
+            draft.routePoints
+        }
+
+        val sessionToSave = TrackingSession(
+            id = 0L,
+            activityType = activityType,
+            startedAtEpochMs = draft.startedAtEpochMs,
+            endedAtEpochMs = draft.endedAtEpochMs,
+            activeDurationMs = draft.activeDurationMs,
+            distanceMeters = draft.distanceMeters,
+            steps = draft.steps,
+            elevationGainMeters = draft.elevationGainMeters,
+            elevationLossMeters = draft.elevationLossMeters,
+            activeCaloriesKcal = draft.activeCaloriesKcal,
+            averagePaceSecPerKm = draft.averagePaceSecPerKm,
+            maxSpeedMps = draft.maxSpeedMps,
+            elevationSource = draft.elevationSource,
+            isCompleted = true,
+            notes = notes.trim(),
+            title = resolvedTitle,
+            sessionKind = draft.sessionKind,
+            movingDurationMs = draft.movingDurationMs,
+            perceivedEffort = clampedEffort,
+        )
+
+        val persistedSessionId = trackingDao.insertSession(sessionToSave.toEntity())
+
+        if (pointsToPersist.isNotEmpty()) {
+            val entities = pointsToPersist.map { point ->
+                point.copy(id = 0L, sessionId = persistedSessionId).toEntity()
             }
             trackingDao.insertLocationPoints(entities)
         }
 
-        if (result.calibratedStrideCm in 35.0..150.0) {
+        val currentStoredStride = runCatching {
+            preferencesDataStore.data.map { it[KEY_CALIBRATED_STRIDE_CM] }.firstOrNull()
+        }.getOrNull() ?: synchronized(lock) { stateMachine.strideLengthCm }
+
+        val strideToPersist = if (draft.calibratedStrideCm in 35.0..150.0) {
+            draft.calibratedStrideCm
+        } else {
+            StrideCalculator.calibrateStrideCm(
+                currentStrideCm = currentStoredStride,
+                gpsDistanceMeters = draft.distanceMeters,
+                steps = draft.steps,
+            )
+        }
+        persistCalibratedStride(strideToPersist)
+
+        _pendingDraft.value = null
+        return persistedSessionId
+    }
+
+    /** Discards the pending draft without writing anything to Room. */
+    fun discardPendingDraft() {
+        _pendingDraft.value = null
+    }
+
+    /**
+     * Convenience alias for direct stop & persist (used by notification Stop action and
+     * passive location history auto-save so background stops never lose recorded data).
+     */
+    suspend fun stop(
+        notes: String = "",
+        title: String = "",
+        perceivedEffort: Int? = null,
+    ): CompletedTrackingResult? = stopAndPersistSession(
+        notes = notes,
+        title = title,
+        perceivedEffort = perceivedEffort,
+    )
+
+    suspend fun stopAndPersistSession(
+        notes: String = "",
+        title: String = "",
+        perceivedEffort: Int? = null,
+        zoneId: ZoneId = ZoneId.systemDefault(),
+    ): CompletedTrackingResult? {
+        val result = synchronized(lock) {
+            val completed = stateMachine.stop(
+                notes = notes,
+                title = title,
+                perceivedEffort = perceivedEffort,
+            )
+            publishLockedState()
+            completed
+        } ?: return null
+
+        if (result.session.sessionKind == SessionKind.LOCATION_HISTORY) {
+            _isPassiveHistoryEnabled.value = false
+        }
+
+        val resolvedTitle = result.session.title.trim().ifBlank {
+            suggestSessionTitle(
+                activityType = result.session.activityType,
+                sessionKind = result.session.sessionKind,
+                startedAtEpochMs = result.session.startedAtEpochMs,
+                zoneId = zoneId,
+            )
+        }
+        val finalizedSession = result.session.copy(title = resolvedTitle)
+
+        val persistedSessionId = if (finalizedSession.id > 0L) {
+            trackingDao.updateSession(finalizedSession.toEntity())
+            finalizedSession.id
+        } else {
+            trackingDao.insertSession(finalizedSession.toEntity())
+        }
+
+        if (result.routePoints.isNotEmpty()) {
+            val entities = result.routePoints.map { point ->
+                point.copy(id = 0L, sessionId = persistedSessionId).toEntity()
+            }
+            trackingDao.insertLocationPoints(entities)
+        }
+
+        persistCalibratedStride(result.calibratedStrideCm)
+
+        return result.copy(session = finalizedSession.copy(id = persistedSessionId))
+    }
+
+    private suspend fun persistCalibratedStride(calibratedStrideCm: Double) {
+        if (calibratedStrideCm in 35.0..150.0) {
             runCatching {
                 preferencesDataStore.edit { prefs ->
-                    prefs[KEY_CALIBRATED_STRIDE_CM] = result.calibratedStrideCm
+                    prefs[KEY_CALIBRATED_STRIDE_CM] = calibratedStrideCm
                 }
             }
         }
-
-        return result.copy(session = result.session.copy(id = persistedSessionId))
     }
 
     private fun publishLockedState() {
@@ -210,5 +394,30 @@ class TrackingSessionManager @Inject constructor(
 
     companion object {
         val KEY_CALIBRATED_STRIDE_CM = doublePreferencesKey("calibrated_stride_cm")
+
+        fun suggestSessionTitle(
+            activityType: ActivityType,
+            sessionKind: SessionKind = SessionKind.ACTIVITY_SESSION,
+            startedAtEpochMs: Long,
+            zoneId: ZoneId = ZoneId.systemDefault(),
+        ): String {
+            val hour = Instant.ofEpochMilli(startedAtEpochMs).atZone(zoneId).hour
+            val period = when (hour) {
+                in 5..11 -> "Morning"
+                in 12..16 -> "Afternoon"
+                in 17..20 -> "Evening"
+                else -> "Night"
+            }
+            if (sessionKind == SessionKind.LOCATION_HISTORY) {
+                return "$period Location History"
+            }
+            val noun = when (activityType) {
+                ActivityType.WALKING -> "Walk"
+                ActivityType.RUNNING -> "Run"
+                ActivityType.HIKING -> "Hike"
+                ActivityType.CYCLING -> "Ride"
+            }
+            return "$period $noun"
+        }
     }
 }

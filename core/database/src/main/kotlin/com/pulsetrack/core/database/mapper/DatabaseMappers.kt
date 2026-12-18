@@ -18,6 +18,7 @@ import com.pulsetrack.core.model.Gender
 import com.pulsetrack.core.model.HydrationLog
 import com.pulsetrack.core.model.LocationPoint
 import com.pulsetrack.core.model.PrivacyZone
+import com.pulsetrack.core.model.SessionKind
 import com.pulsetrack.core.model.TrackingSession
 import com.pulsetrack.core.model.UnitSystem
 import com.pulsetrack.core.model.UserProfile
@@ -90,6 +91,10 @@ fun TrackingSessionEntity.toModel(): TrackingSession = TrackingSession(
     elevationSource = safeEnumValueOf(elevationSource, ElevationSource.NONE),
     isCompleted = isCompleted,
     notes = notes,
+    title = title,
+    sessionKind = safeEnumValueOf(sessionKind, SessionKind.ACTIVITY_SESSION),
+    movingDurationMs = if (movingDurationMs > 0L) movingDurationMs else activeDurationMs,
+    perceivedEffort = perceivedEffort,
 )
 
 fun TrackingSession.toEntity(): TrackingSessionEntity = TrackingSessionEntity(
@@ -108,6 +113,10 @@ fun TrackingSession.toEntity(): TrackingSessionEntity = TrackingSessionEntity(
     elevationSource = elevationSource.name,
     isCompleted = isCompleted,
     notes = notes,
+    title = title,
+    sessionKind = sessionKind.name,
+    movingDurationMs = movingDurationMs,
+    perceivedEffort = perceivedEffort,
 )
 
 fun LocationPointEntity.toModel(): LocationPoint = LocationPoint(

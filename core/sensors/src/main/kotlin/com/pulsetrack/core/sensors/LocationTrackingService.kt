@@ -30,6 +30,7 @@ import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
 import com.pulsetrack.core.model.ActivityType
 import com.pulsetrack.core.model.LiveTrackingMetrics
+import com.pulsetrack.core.model.SessionKind
 import com.pulsetrack.core.model.TrackingStatus
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.Job
@@ -93,7 +94,11 @@ class LocationTrackingService : LifecycleService(), SensorEventListener {
                     ?.let { runCatching { ActivityType.valueOf(it) }.getOrNull() }
                     ?: ActivityType.WALKING
                 val autoTag = intent.getBooleanExtra(EXTRA_AUTO_TAG, true)
-                handleStart(activityType, autoTag)
+                val rawKind = intent.getStringExtra(EXTRA_SESSION_KIND)
+                val sessionKind = rawKind
+                    ?.let { runCatching { SessionKind.valueOf(it) }.getOrNull() }
+                    ?: SessionKind.ACTIVITY_SESSION
+                handleStart(activityType, autoTag, sessionKind)
             }
 
             ACTION_PAUSE -> {
@@ -111,6 +116,10 @@ class LocationTrackingService : LifecycleService(), SensorEventListener {
                 updateNotification(trackingSessionManager.liveMetrics.value)
             }
 
+            ACTION_FINISH_FOR_REVIEW -> {
+                handleFinishForReview()
+            }
+
             ACTION_STOP -> {
                 handleStop()
             }
@@ -118,7 +127,11 @@ class LocationTrackingService : LifecycleService(), SensorEventListener {
         return START_STICKY
     }
 
-    private fun handleStart(activityType: ActivityType, autoTag: Boolean) {
+    private fun handleStart(
+        activityType: ActivityType,
+        autoTag: Boolean,
+        sessionKind: SessionKind,
+    ) {
         val currentStatus = trackingSessionManager.liveMetrics.value.status
         if (currentStatus == TrackingStatus.ACTIVE || currentStatus == TrackingStatus.PAUSED) {
             updateNotification(trackingSessionManager.liveMetrics.value)
@@ -131,12 +144,30 @@ class LocationTrackingService : LifecycleService(), SensorEventListener {
             trackingSessionManager.startSession(
                 activityType = activityType,
                 autoTagActivity = autoTag,
+                sessionKind = sessionKind,
             )
-            registerLocationUpdatesIfPermitted()
+            registerLocationUpdatesIfPermitted(sessionKind)
             registerHardwareSensors()
             startTickerLoop()
             updateNotification(trackingSessionManager.liveMetrics.value)
         }
+    }
+
+    private fun handleFinishForReview() {
+        tickerJob?.cancel()
+        tickerJob = null
+        unregisterLocationUpdates()
+        unregisterHardwareSensors()
+
+        trackingSessionManager.finishSessionForReview()
+        if (isForegroundActive) {
+            ServiceCompat.stopForeground(
+                this@LocationTrackingService,
+                ServiceCompat.STOP_FOREGROUND_REMOVE,
+            )
+            isForegroundActive = false
+        }
+        stopSelf()
     }
 
     private fun handleStop() {
@@ -214,12 +245,24 @@ class LocationTrackingService : LifecycleService(), SensorEventListener {
     }
 
     @SuppressLint("MissingPermission")
-    private fun registerLocationUpdatesIfPermitted() {
+    private fun registerLocationUpdatesIfPermitted(
+        sessionKind: SessionKind = SessionKind.ACTIVITY_SESSION,
+    ) {
         if (isLocationRegistered || !hasLocationPermission()) return
 
-        val request = LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, LOCATION_INTERVAL_MS)
-            .setMinUpdateIntervalMillis(LOCATION_MIN_INTERVAL_MS)
-            .setMinUpdateDistanceMeters(LOCATION_MIN_DISTANCE_METERS)
+        val isPassiveHistory = sessionKind == SessionKind.LOCATION_HISTORY
+        val priority = if (isPassiveHistory) {
+            Priority.PRIORITY_BALANCED_POWER_ACCURACY
+        } else {
+            Priority.PRIORITY_HIGH_ACCURACY
+        }
+        val intervalMs = if (isPassiveHistory) HISTORY_LOCATION_INTERVAL_MS else LOCATION_INTERVAL_MS
+        val minIntervalMs = if (isPassiveHistory) HISTORY_LOCATION_MIN_INTERVAL_MS else LOCATION_MIN_INTERVAL_MS
+        val minDistanceMeters = if (isPassiveHistory) HISTORY_LOCATION_MIN_DISTANCE_METERS else LOCATION_MIN_DISTANCE_METERS
+
+        val request = LocationRequest.Builder(priority, intervalMs)
+            .setMinUpdateIntervalMillis(minIntervalMs)
+            .setMinUpdateDistanceMeters(minDistanceMeters)
             .build()
 
         try {
@@ -341,8 +384,17 @@ class LocationTrackingService : LifecycleService(), SensorEventListener {
 
     private fun buildNotification(metrics: LiveTrackingMetrics): Notification {
         val isPaused = metrics.status == TrackingStatus.PAUSED
-        val statusSuffix = if (isPaused) " (Paused)" else ""
-        val title = "${metrics.activityType.displayName}$statusSuffix"
+        val statusSuffix = when {
+            isPaused -> " (Paused)"
+            metrics.isAutoPaused -> " (Auto-Paused)"
+            else -> ""
+        }
+        val baseTitle = if (metrics.sessionKind == SessionKind.LOCATION_HISTORY) {
+            metrics.sessionKind.displayName
+        } else {
+            metrics.activityType.displayName
+        }
+        val title = "$baseTitle$statusSuffix"
 
         val distanceKm = metrics.distanceMeters / 1000.0
         val speedKmh = metrics.currentSpeedMps * 3.6
@@ -413,14 +465,19 @@ class LocationTrackingService : LifecycleService(), SensorEventListener {
         const val ACTION_PAUSE = "com.pulsetrack.core.sensors.action.TRACKING_PAUSE"
         const val ACTION_RESUME = "com.pulsetrack.core.sensors.action.TRACKING_RESUME"
         const val ACTION_LAP = "com.pulsetrack.core.sensors.action.TRACKING_LAP"
+        const val ACTION_FINISH_FOR_REVIEW = "com.pulsetrack.core.sensors.action.TRACKING_FINISH_FOR_REVIEW"
         const val ACTION_STOP = "com.pulsetrack.core.sensors.action.TRACKING_STOP"
 
         const val EXTRA_ACTIVITY_TYPE = "extra_activity_type"
         const val EXTRA_AUTO_TAG = "extra_auto_tag"
+        const val EXTRA_SESSION_KIND = "extra_session_kind"
 
         private const val LOCATION_INTERVAL_MS = 2_000L
         private const val LOCATION_MIN_INTERVAL_MS = 1_000L
         private const val LOCATION_MIN_DISTANCE_METERS = 2f
+        private const val HISTORY_LOCATION_INTERVAL_MS = 10_000L
+        private const val HISTORY_LOCATION_MIN_INTERVAL_MS = 5_000L
+        private const val HISTORY_LOCATION_MIN_DISTANCE_METERS = 10f
         private const val TICK_INTERVAL_MS = 1_000L
 
         private const val REQ_CONTENT = 100
@@ -432,10 +489,12 @@ class LocationTrackingService : LifecycleService(), SensorEventListener {
             context: Context,
             activityType: ActivityType = ActivityType.WALKING,
             autoTagActivity: Boolean = true,
+            sessionKind: SessionKind = SessionKind.ACTIVITY_SESSION,
         ): Intent = Intent(context, LocationTrackingService::class.java).apply {
             action = ACTION_START
             putExtra(EXTRA_ACTIVITY_TYPE, activityType.name)
             putExtra(EXTRA_AUTO_TAG, autoTagActivity)
+            putExtra(EXTRA_SESSION_KIND, sessionKind.name)
         }
 
         fun createPauseIntent(context: Context): Intent =
@@ -446,6 +505,9 @@ class LocationTrackingService : LifecycleService(), SensorEventListener {
 
         fun createLapIntent(context: Context): Intent =
             Intent(context, LocationTrackingService::class.java).apply { action = ACTION_LAP }
+
+        fun createFinishForReviewIntent(context: Context): Intent =
+            Intent(context, LocationTrackingService::class.java).apply { action = ACTION_FINISH_FOR_REVIEW }
 
         fun createStopIntent(context: Context): Intent =
             Intent(context, LocationTrackingService::class.java).apply { action = ACTION_STOP }

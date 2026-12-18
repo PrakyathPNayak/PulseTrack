@@ -32,7 +32,8 @@ object DatabaseModule {
         PulseTrackDatabase::class.java,
         PulseTrackDatabase.DATABASE_NAME,
     )
-        .fallbackToDestructiveMigration()
+        .addMigrations(PulseTrackDatabase.MIGRATION_1_2)
+        .fallbackToDestructiveMigrationOnDowngrade()
         .build()
 
     @Provides
