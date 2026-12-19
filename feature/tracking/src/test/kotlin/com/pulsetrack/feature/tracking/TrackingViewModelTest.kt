@@ -12,6 +12,8 @@ import com.pulsetrack.core.database.entity.WeightLogEntity
 import com.pulsetrack.core.database.mapper.toEntity
 import com.pulsetrack.core.model.ActivityType
 import com.pulsetrack.core.model.ElevationSource
+import com.pulsetrack.core.model.MapLayerStyle
+import com.pulsetrack.core.model.SessionKind
 import com.pulsetrack.core.model.TrackingStatus
 import com.pulsetrack.core.model.UiState
 import com.pulsetrack.core.model.UnitSystem
@@ -21,8 +23,12 @@ import com.pulsetrack.core.sensors.GpsSample
 import com.pulsetrack.core.sensors.SensorCapabilities
 import com.pulsetrack.core.sensors.SensorCapabilitiesProvider
 import com.pulsetrack.core.sensors.TrackingSessionManager
+import com.pulsetrack.feature.tracking.model.ExploreOverlayMode
+import com.pulsetrack.feature.tracking.model.ExplorePathColorMode
+import com.pulsetrack.feature.tracking.model.ExploreTimeframe
 import com.pulsetrack.feature.tracking.model.PermissionStatus
 import com.pulsetrack.feature.tracking.model.RouteColorMode
+import com.pulsetrack.feature.tracking.model.SessionKindFilter
 import com.pulsetrack.feature.tracking.model.TrackingAction
 import com.pulsetrack.feature.tracking.model.TrackingTab
 import com.pulsetrack.feature.tracking.service.TrackingServiceController
@@ -110,9 +116,133 @@ class TrackingViewModelTest {
         assertFalse(viewModel.uiState.value.autoTagActivity)
         assertEquals(RouteColorMode.GRADE, viewModel.uiState.value.routeColorMode)
         assertEquals(
-            listOf("start:HIKING:false", "pause", "resume", "lap", "stop"),
+            listOf("start:HIKING:false:ACTIVITY_SESSION", "pause", "resume", "lap", "stop"),
             serviceController.recordedCalls,
         )
+        collectJob.cancel()
+    }
+
+    @Test
+    fun stravaSaveAndDiscardDraftFlowPersistsAndClearsPendingDraft() = runTest(testDispatcher) {
+        val collectJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect {}
+        }
+        advanceUntilIdle()
+
+        viewModel.onAction(TrackingAction.SelectSessionKind(SessionKind.ACTIVITY_SESSION))
+        viewModel.onAction(TrackingAction.ToggleAutoPause(false))
+        viewModel.onAction(TrackingAction.SelectMapLayerStyle(MapLayerStyle.DARK_ROADS))
+        viewModel.onAction(TrackingAction.FinishForReview)
+        advanceUntilIdle()
+
+        assertEquals(listOf("finishForReview"), serviceController.recordedCalls)
+        assertFalse(viewModel.uiState.value.liveMetrics.autoPauseEnabled)
+        assertEquals(MapLayerStyle.DARK_ROADS, viewModel.uiState.value.mapLayerStyle)
+
+        // Start & finish a real session via sessionManager to produce a pendingDraft
+        sessionManager.startSession(ActivityType.RUNNING, autoTagActivity = false)
+        sessionManager.onGpsFix(
+            GpsSample(latitude = 37.7700, longitude = -122.4194, altitudeMeters = 20.0, accuracyMeters = 4f, speedMps = 3.5f),
+        )
+        clock.advanceMs(20_000L)
+        sessionManager.onGpsFix(
+            GpsSample(latitude = 37.7708, longitude = -122.4190, altitudeMeters = 24.0, accuracyMeters = 4f, speedMps = 3.6f),
+        )
+        sessionManager.finishSessionForReview()
+        advanceUntilIdle()
+
+        assertTrue(viewModel.uiState.value.pendingDraft != null)
+
+        // Save draft commits to Room and sets lastSavedSessionId
+        viewModel.onAction(
+            TrackingAction.SavePendingDraft(
+                title = "Sunset Tempo Run",
+                activityType = ActivityType.RUNNING,
+                notes = "Strong finish",
+                perceivedEffort = 8,
+                applyPrivacyTrimOnSave = false,
+            ),
+        )
+        advanceUntilIdle()
+
+        assertTrue(viewModel.uiState.value.pendingDraft == null)
+        val savedId = viewModel.uiState.value.lastSavedSessionId
+        assertTrue(savedId != null && savedId > 0L)
+        val persisted = trackingDao.getSessionById(savedId!!)
+        assertEquals("Sunset Tempo Run", persisted?.title)
+        assertEquals(8, persisted?.perceivedEffort)
+
+        viewModel.onAction(TrackingAction.ConsumeSavedSessionNavigation)
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.lastSavedSessionId == null)
+
+        // Discard draft does not persist
+        val countBeforeDiscard = trackingDao.sessionsFlow.value.size
+        sessionManager.startSession(ActivityType.WALKING, autoTagActivity = false)
+        sessionManager.finishSessionForReview()
+        advanceUntilIdle()
+        viewModel.onAction(TrackingAction.DiscardPendingDraft)
+        advanceUntilIdle()
+
+        assertTrue(viewModel.uiState.value.pendingDraft == null)
+        assertEquals(countBeforeDiscard, trackingDao.sessionsFlow.value.size)
+
+        collectJob.cancel()
+    }
+
+    @Test
+    fun exploreFiltersAndHeatmapComputePathsAndAggregateStats() = runTest(testDispatcher) {
+        val now = System.currentTimeMillis()
+        trackingDao.sessionsFlow.value = listOf(
+            TrackingSessionEntity(
+                id = 100L,
+                activityType = ActivityType.RUNNING.name,
+                startedAtEpochMs = now - 3_600_000L,
+                endedAtEpochMs = now,
+                activeDurationMs = 1_800_000L,
+                movingDurationMs = 1_700_000L,
+                distanceMeters = 5_000.0,
+                steps = 4_500,
+                elevationGainMeters = 90.0,
+                elevationLossMeters = 85.0,
+                activeCaloriesKcal = 350.0,
+                averagePaceSecPerKm = 340.0,
+                maxSpeedMps = 4.5,
+                elevationSource = ElevationSource.BAROMETER.name,
+                isCompleted = true,
+                notes = "",
+                title = "Park Loop",
+                sessionKind = SessionKind.ACTIVITY_SESSION.name,
+            ),
+        )
+        trackingDao.pointsBySession.value = mapOf(
+            100L to listOf(
+                LocationPointEntity(1L, 100L, 37.7700, -122.4200, 20.0, 20.0, 4f, 3.2f, now - 3_000_000L, false),
+                LocationPointEntity(2L, 100L, 37.7720, -122.4180, 28.0, 28.0, 4f, 3.6f, now - 2_000_000L, false),
+            ),
+        )
+
+        val collectJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect {}
+        }
+        viewModel.onAction(TrackingAction.SelectTab(TrackingTab.EXPLORE))
+        viewModel.onAction(TrackingAction.SelectExploreTimeframe(ExploreTimeframe.ALL_TIME))
+        viewModel.onAction(TrackingAction.SelectExploreOverlayMode(ExploreOverlayMode.HEATMAP))
+        viewModel.onAction(TrackingAction.SelectExplorePathColorMode(ExplorePathColorMode.GRADE))
+        viewModel.onAction(TrackingAction.SelectExploreKindFilter(SessionKindFilter.ACTIVITY))
+        viewModel.onAction(TrackingAction.SelectExploreActivityFilter(ActivityType.RUNNING))
+        viewModel.onAction(TrackingAction.SelectExploreSession(100L))
+        advanceUntilIdle()
+
+        val explore = viewModel.uiState.value.exploreState
+        assertEquals(TrackingTab.EXPLORE, viewModel.uiState.value.selectedTab)
+        assertEquals(ExploreOverlayMode.HEATMAP, explore.overlayMode)
+        assertEquals(ExplorePathColorMode.GRADE, explore.pathColorMode)
+        assertEquals(1, explore.paths.size)
+        assertTrue(explore.heatmapCells.isNotEmpty())
+        assertEquals(100L, explore.selectedSessionId)
+        assertEquals(5_000.0, explore.stats.totalDistanceMeters, 0.01)
+
         collectJob.cancel()
     }
 
@@ -230,8 +360,12 @@ internal class TestClock(
 internal class FakeTrackingServiceController : TrackingServiceController {
     val recordedCalls = mutableListOf<String>()
 
-    override fun start(activityType: ActivityType, autoTagActivity: Boolean) {
-        recordedCalls.add("start:${activityType.name}:$autoTagActivity")
+    override fun start(
+        activityType: ActivityType,
+        autoTagActivity: Boolean,
+        sessionKind: SessionKind,
+    ) {
+        recordedCalls.add("start:${activityType.name}:$autoTagActivity:${sessionKind.name}")
     }
 
     override fun pause() {
@@ -244,6 +378,10 @@ internal class FakeTrackingServiceController : TrackingServiceController {
 
     override fun lap() {
         recordedCalls.add("lap")
+    }
+
+    override fun finishForReview() {
+        recordedCalls.add("finishForReview")
     }
 
     override fun stop() {

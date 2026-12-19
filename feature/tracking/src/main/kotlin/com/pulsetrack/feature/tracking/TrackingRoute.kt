@@ -83,6 +83,14 @@ fun TrackingScreenRoute(
         )
     }
 
+    LaunchedEffect(uiState.lastSavedSessionId) {
+        val savedId = uiState.lastSavedSessionId
+        if (savedId != null && savedId > 0L) {
+            viewModel.onAction(TrackingAction.ConsumeSavedSessionNavigation)
+            onNavigateToSessionDetail(savedId)
+        }
+    }
+
     DisposableEffect(lifecycleOwner, context) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {

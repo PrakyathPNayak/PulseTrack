@@ -24,8 +24,18 @@ import androidx.compose.material.icons.outlined.Flag
 import androidx.compose.material.icons.outlined.Hiking
 import androidx.compose.material.icons.outlined.Pause
 import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.PauseCircle
+import androidx.compose.material.icons.outlined.RadioButtonChecked
 import androidx.compose.material.icons.outlined.Stop
 import androidx.compose.material.icons.outlined.WarningAmber
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import com.pulsetrack.core.model.SessionKind
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
@@ -373,7 +383,7 @@ fun TrackingControlDock(
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = "Stop",
+                            text = "Finish",
                             style = MaterialTheme.typography.labelLarge,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -460,6 +470,136 @@ fun TrackingControlDock(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+fun SessionKindToggleBanner(
+    selectedKind: SessionKind,
+    isTrackingActive: Boolean,
+    autoPauseEnabled: Boolean,
+    isAutoPaused: Boolean,
+    onSelectKind: (SessionKind) -> Unit,
+    onToggleAutoPause: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val pulseColors = PulseTheme.colors
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(PulseSpacing.xs),
+    ) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(12.dp),
+            color = pulseColors.cardSurface,
+            border = BorderStroke(1.dp, pulseColors.cardBorder),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                SessionKind.entries.forEach { kind ->
+                    val selected = kind == selectedKind
+                    val label = if (kind == SessionKind.ACTIVITY_SESSION) {
+                        "Record Activity"
+                    } else {
+                        "Location History"
+                    }
+                    val icon = if (kind == SessionKind.ACTIVITY_SESSION) {
+                        Icons.Outlined.RadioButtonChecked
+                    } else {
+                        Icons.Outlined.History
+                    }
+                    val accent = if (kind == SessionKind.ACTIVITY_SESSION) {
+                        pulseColors.calories
+                    } else {
+                        pulseColors.hydration
+                    }
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (selected) accent.copy(alpha = 0.16f) else Color.Transparent)
+                            .clickable(
+                                enabled = !isTrackingActive || selected,
+                                role = Role.Tab,
+                                onClick = { if (!isTrackingActive) onSelectKind(kind) },
+                            )
+                            .padding(horizontal = 6.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            tint = if (selected) accent else pulseColors.mutedText,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            color = if (selected) accent else pulseColors.mutedText,
+                            maxLines = 2,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = if (selectedKind == SessionKind.LOCATION_HISTORY) {
+                    "Balanced GPS logs your overall path history"
+                } else {
+                    "High-accuracy GPS with Strava save review"
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = pulseColors.mutedText,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(modifier = Modifier.width(PulseSpacing.xs))
+            FilterChip(
+                selected = autoPauseEnabled,
+                onClick = { onToggleAutoPause(!autoPauseEnabled) },
+                modifier = Modifier.heightIn(min = 48.dp),
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Outlined.PauseCircle,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                },
+                label = {
+                    Text(
+                        text = if (isAutoPaused) "Auto-Paused" else if (autoPauseEnabled) "Auto-Pause" else "Manual Pause",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = if (isAutoPaused) {
+                        pulseColors.utilityAmber.copy(alpha = 0.22f)
+                    } else {
+                        pulseColors.steps.copy(alpha = 0.16f)
+                    },
+                    selectedLabelColor = if (isAutoPaused) pulseColors.utilityAmber else pulseColors.steps,
+                    selectedLeadingIconColor = if (isAutoPaused) pulseColors.utilityAmber else pulseColors.steps,
+                ),
+            )
         }
     }
 }

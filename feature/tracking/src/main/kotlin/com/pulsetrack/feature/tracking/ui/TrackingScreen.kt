@@ -3,9 +3,12 @@ package com.pulsetrack.feature.tracking.ui
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -17,13 +20,20 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Layers
+import androidx.compose.material.icons.outlined.Map
 import androidx.compose.material.icons.outlined.Terrain
+import androidx.compose.material.icons.outlined.Whatshot
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -31,9 +41,11 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -45,24 +57,44 @@ import com.pulsetrack.core.designsystem.component.PulseEmptyState
 import com.pulsetrack.core.designsystem.component.PulseErrorState
 import com.pulsetrack.core.designsystem.component.PulseLoadingState
 import com.pulsetrack.core.designsystem.component.SectionHeader
+import com.pulsetrack.core.designsystem.theme.PulsePalette
 import com.pulsetrack.core.designsystem.theme.PulseSpacing
 import com.pulsetrack.core.designsystem.theme.PulseTheme
+import com.pulsetrack.core.model.ActivityType
 import com.pulsetrack.core.model.ElevationSource
+import com.pulsetrack.core.model.LocationPoint
+import com.pulsetrack.core.model.MapLayerStyle
+import com.pulsetrack.core.model.SessionKind
+import com.pulsetrack.core.model.TrackingLap
 import com.pulsetrack.core.model.TrackingSession
 import com.pulsetrack.core.model.TrackingStatus
 import com.pulsetrack.core.model.UiState
 import com.pulsetrack.core.model.UnitSystem
-import com.pulsetrack.core.sensors.TrackingLap
 import com.pulsetrack.feature.tracking.domain.TrackingFormatters
+import com.pulsetrack.feature.tracking.model.ExploreMapState
+import com.pulsetrack.feature.tracking.model.ExploreOverlayMode
+import com.pulsetrack.feature.tracking.model.ExplorePathColorMode
+import com.pulsetrack.feature.tracking.model.ExploreTimeframe
+import com.pulsetrack.feature.tracking.model.HistoricalRoutePath
+import com.pulsetrack.feature.tracking.model.SessionKindFilter
 import com.pulsetrack.feature.tracking.model.TrackingAction
 import com.pulsetrack.feature.tracking.model.TrackingLiveContent
 import com.pulsetrack.feature.tracking.model.TrackingTab
 import com.pulsetrack.feature.tracking.ui.components.ActivitySelectorStrip
 import com.pulsetrack.feature.tracking.ui.components.PermissionStatusBanner
-import com.pulsetrack.feature.tracking.ui.components.RouteMapCard
+import com.pulsetrack.feature.tracking.ui.components.PulseTrackMapCard
+import com.pulsetrack.feature.tracking.ui.components.PulseTrackMapView
+import com.pulsetrack.feature.tracking.ui.components.RouteThumbnailCanvas
+import com.pulsetrack.feature.tracking.ui.components.SaveSessionModalSheet
+import com.pulsetrack.feature.tracking.ui.components.SessionKindBadge
+import com.pulsetrack.feature.tracking.ui.components.SessionKindToggleBanner
 import com.pulsetrack.feature.tracking.ui.components.TrackingControlDock
+import com.pulsetrack.feature.tracking.ui.components.activityColor
 import com.pulsetrack.feature.tracking.ui.components.activityIcon
+import com.pulsetrack.feature.tracking.ui.components.rpeAccentColor
 import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.ImmutableMap
+import kotlinx.collections.immutable.persistentListOf
 
 @Composable
 fun TrackingScreen(
@@ -73,8 +105,6 @@ fun TrackingScreen(
     onOpenAppSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val pulseColors = PulseTheme.colors
-
     Scaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.background,
@@ -86,7 +116,7 @@ fun TrackingScreen(
                     onPause = { onAction(TrackingAction.PauseTracking) },
                     onResume = { onAction(TrackingAction.ResumeTracking) },
                     onLap = { onAction(TrackingAction.RecordLap) },
-                    onStop = { onAction(TrackingAction.StopTracking) },
+                    onStop = { onAction(TrackingAction.FinishForReview) },
                 )
             }
         },
@@ -99,6 +129,7 @@ fun TrackingScreen(
             TrackingTopHeader(
                 selectedTab = state.selectedTab,
                 status = state.liveMetrics.status,
+                isAutoPaused = state.liveMetrics.isAutoPaused,
                 onSelectTab = { onAction(TrackingAction.SelectTab(it)) },
             )
 
@@ -112,11 +143,26 @@ fun TrackingScreen(
                     )
                 }
 
+                TrackingTab.EXPLORE -> {
+                    ExploreMapContent(
+                        exploreState = state.exploreState,
+                        mapLayerStyle = state.mapLayerStyle,
+                        unitSystem = state.unitSystem,
+                        onAction = onAction,
+                        onOpenSessionDetail = onNavigateToSessionDetail,
+                    )
+                }
+
                 TrackingTab.HISTORY -> {
                     TrackingHistoryContent(
                         historyState = state.historyState,
+                        routePointsBySession = state.routePointsBySession,
+                        kindFilter = state.historyKindFilter,
+                        activityFilter = state.historyActivityFilter,
                         unitSystem = state.unitSystem,
                         hasBarometer = state.sensorCapabilities.hasBarometer,
+                        onKindFilterChange = { onAction(TrackingAction.SelectHistoryKindFilter(it)) },
+                        onActivityFilterChange = { onAction(TrackingAction.SelectHistoryActivityFilter(it)) },
                         onSessionClick = onNavigateToSessionDetail,
                         onRetry = { onAction(TrackingAction.RetryHistory) },
                         onStartNewWorkout = { onAction(TrackingAction.SelectTab(TrackingTab.LIVE)) },
@@ -125,12 +171,34 @@ fun TrackingScreen(
             }
         }
     }
+
+    state.pendingDraft?.let { draft ->
+        SaveSessionModalSheet(
+            draft = draft,
+            unitSystem = state.unitSystem,
+            mapLayerStyle = state.mapLayerStyle,
+            onMapLayerStyleChange = { onAction(TrackingAction.SelectMapLayerStyle(it)) },
+            onSave = { title, activityType, notes, effort, trimPrivacy ->
+                onAction(
+                    TrackingAction.SavePendingDraft(
+                        title = title,
+                        activityType = activityType,
+                        notes = notes,
+                        perceivedEffort = effort,
+                        applyPrivacyTrimOnSave = trimPrivacy,
+                    ),
+                )
+            },
+            onDiscard = { onAction(TrackingAction.DiscardPendingDraft) },
+        )
+    }
 }
 
 @Composable
 private fun TrackingTopHeader(
     selectedTab: TrackingTab,
     status: TrackingStatus,
+    isAutoPaused: Boolean,
     onSelectTab: (TrackingTab) -> Unit,
 ) {
     val pulseColors = PulseTheme.colors
@@ -138,7 +206,7 @@ private fun TrackingTopHeader(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = PulseSpacing.md, vertical = PulseSpacing.sm),
-        verticalArrangement = Arrangement.spacedBy(PulseSpacing.sm),
+        verticalArrangement = Arrangement.spacedBy(PulseSpacing.xs),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -156,7 +224,7 @@ private fun TrackingTopHeader(
 
             Spacer(modifier = Modifier.width(PulseSpacing.xs))
 
-            StatusPill(status = status)
+            StatusPill(status = status, isAutoPaused = isAutoPaused)
         }
 
         Surface(
@@ -182,7 +250,7 @@ private fun TrackingTopHeader(
                                 if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
                             )
                             .clickable(role = Role.Tab, onClick = { onSelectTab(tab) })
-                            .padding(horizontal = PulseSpacing.sm, vertical = PulseSpacing.xs),
+                            .padding(horizontal = 6.dp, vertical = PulseSpacing.xs),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
@@ -204,12 +272,16 @@ private fun TrackingTopHeader(
 }
 
 @Composable
-private fun StatusPill(status: TrackingStatus) {
+private fun StatusPill(
+    status: TrackingStatus,
+    isAutoPaused: Boolean,
+) {
     val pulseColors = PulseTheme.colors
-    val (label, dotColor) = when (status) {
-        TrackingStatus.ACTIVE -> "LIVE" to pulseColors.calories
-        TrackingStatus.PAUSED -> "PAUSED" to pulseColors.utilityAmber
-        TrackingStatus.IDLE -> "READY" to pulseColors.elevation
+    val (label, dotColor) = when {
+        status == TrackingStatus.ACTIVE && isAutoPaused -> "AUTO-PAUSED" to pulseColors.utilityAmber
+        status == TrackingStatus.ACTIVE -> "LIVE" to pulseColors.calories
+        status == TrackingStatus.PAUSED -> "PAUSED" to pulseColors.utilityAmber
+        else -> "READY" to pulseColors.elevation
     }
 
     Surface(
@@ -247,7 +319,6 @@ private fun LiveTrackingContentList(
     onOpenAppSettings: () -> Unit,
 ) {
     val metrics = state.liveMetrics
-    val pulseColors = PulseTheme.colors
     val isTrackingActive = metrics.status != TrackingStatus.IDLE
 
     LazyColumn(
@@ -270,22 +341,37 @@ private fun LiveTrackingContentList(
             }
         }
 
-        item(key = "hero_hud", contentType = "hero_hud") {
-            LiveHeroHudCard(
-                state = state,
+        item(key = "mode_and_autopause", contentType = "mode_banner") {
+            SessionKindToggleBanner(
+                selectedKind = state.selectedSessionKind,
+                isTrackingActive = isTrackingActive,
+                autoPauseEnabled = metrics.autoPauseEnabled,
+                isAutoPaused = metrics.isAutoPaused,
+                onSelectKind = { onAction(TrackingAction.SelectSessionKind(it)) },
+                onToggleAutoPause = { onAction(TrackingAction.ToggleAutoPause(it)) },
             )
         }
 
+        item(key = "hero_hud", contentType = "hero_hud") {
+            LiveHeroHudCard(state = state)
+        }
+
         item(key = "route_map", contentType = "route_map") {
-            RouteMapCard(
+            PulseTrackMapCard(
                 routePoints = metrics.routePoints,
                 colorMode = state.routeColorMode,
+                mapLayerStyle = state.mapLayerStyle,
                 unitSystem = state.unitSystem,
                 onColorModeChange = { onAction(TrackingAction.SelectRouteColorMode(it)) },
-                title = "Live Route Map",
-                mapHeight = 196.dp,
+                onMapLayerStyleChange = { onAction(TrackingAction.SelectMapLayerStyle(it)) },
+                title = if (state.selectedSessionKind == SessionKind.LOCATION_HISTORY) {
+                    "Live Location History Map"
+                } else {
+                    "Live Route Map"
+                },
+                mapHeight = 200.dp,
                 emptyLabel = if (state.permissionStatus.hasLocationPermission) {
-                    "Waiting for GPS lock • Offline topo grid active"
+                    "Waiting for GPS lock • Offline grid active"
                 } else {
                     "Location off • Step-only tracking mode"
                 },
@@ -346,6 +432,8 @@ private fun LiveHeroHudCard(state: TrackingLiveContent) {
         source = metrics.elevationSource,
         hasBarometer = state.sensorCapabilities.hasBarometer,
     )
+    val movingMs = metrics.movingDurationMs.coerceAtLeast(0L)
+    val displayMovingMs = if (movingMs > 0L) movingMs else metrics.elapsedActiveMs
 
     PulseCard {
         Row(
@@ -354,9 +442,9 @@ private fun LiveHeroHudCard(state: TrackingLiveContent) {
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Text(
-                text = "ELAPSED TIME",
+                text = if (metrics.isAutoPaused) "MOVING TIME • AUTO-PAUSED" else "MOVING TIME",
                 style = PulseTheme.metricTypography.metricLabel,
-                color = pulseColors.mutedText,
+                color = if (metrics.isAutoPaused) pulseColors.utilityAmber else pulseColors.mutedText,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
@@ -373,14 +461,36 @@ private fun LiveHeroHudCard(state: TrackingLiveContent) {
 
         Spacer(modifier = Modifier.height(PulseSpacing.xxs))
 
-        Text(
-            text = TrackingFormatters.formatDuration(metrics.elapsedActiveMs),
-            style = PulseTheme.metricTypography.metricDisplayLarge,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis,
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.Bottom,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = TrackingFormatters.formatDuration(displayMovingMs),
+                style = PulseTheme.metricTypography.metricDisplayLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Column(horizontalAlignment = Alignment.End) {
+                Text(
+                    text = "ELAPSED",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = pulseColors.mutedText,
+                    maxLines = 1,
+                )
+                Text(
+                    text = TrackingFormatters.formatDuration(metrics.elapsedActiveMs),
+                    style = PulseTheme.metricTypography.metricTitle,
+                    color = pulseColors.hydration,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
+        }
 
         Spacer(modifier = Modifier.height(PulseSpacing.sm))
         HorizontalDivider(color = pulseColors.cardBorder)
@@ -410,6 +520,488 @@ private fun LiveHeroHudCard(state: TrackingLiveContent) {
                 modifier = Modifier.weight(1f),
             )
         }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ExploreMapContent(
+    exploreState: ExploreMapState,
+    mapLayerStyle: MapLayerStyle,
+    unitSystem: UnitSystem,
+    onAction: (TrackingAction) -> Unit,
+    onOpenSessionDetail: (Long) -> Unit,
+) {
+    val pulseColors = PulseTheme.colors
+    val stats = exploreState.stats
+    val (totalDistVal, totalDistUnit) = TrackingFormatters.formatDistanceValueAndUnit(
+        distanceMeters = stats.totalDistanceMeters,
+        unitSystem = unitSystem,
+    )
+    val (totalElevVal, totalElevUnit) = TrackingFormatters.formatElevationValueAndUnit(
+        meters = stats.totalElevationGainMeters,
+        unitSystem = unitSystem,
+        signed = true,
+    )
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(
+            start = PulseSpacing.md,
+            end = PulseSpacing.md,
+            top = PulseSpacing.xxs,
+            bottom = PulseSpacing.xl,
+        ),
+        verticalArrangement = Arrangement.spacedBy(PulseSpacing.sm),
+    ) {
+        // Timeframe Filter Row
+        item(key = "explore_timeframes", contentType = "filter_row") {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                ExploreTimeframe.entries.forEach { timeframe ->
+                    val selected = timeframe == exploreState.timeframe
+                    FilterChip(
+                        selected = selected,
+                        onClick = { onAction(TrackingAction.SelectExploreTimeframe(timeframe)) },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                        label = { Text(timeframe.label, maxLines = 1) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        ),
+                    )
+                }
+            }
+        }
+
+        // Full-width Interactive Multi-Session / Heatmap Map Card
+        item(key = "explore_map_card", contentType = "explore_map") {
+            PulseCard {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalArrangement = Arrangement.spacedBy(PulseSpacing.xs),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(end = PulseSpacing.xs),
+                    ) {
+                        Text(
+                            text = "Location History Explorer",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = "${stats.totalSessions} sessions • ${exploreState.paths.size} routes",
+                            style = PulseTheme.metricTypography.metricLabel,
+                            color = pulseColors.mutedText,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    OverlayModeToggle(
+                        selectedMode = exploreState.overlayMode,
+                        onSelect = { onAction(TrackingAction.SelectExploreOverlayMode(it)) },
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(PulseSpacing.xs))
+
+                PulseTrackMapView(
+                    mapLayerStyle = mapLayerStyle,
+                    onMapLayerStyleChange = { onAction(TrackingAction.SelectMapLayerStyle(it)) },
+                    unitSystem = unitSystem,
+                    multiPaths = exploreState.paths,
+                    selectedSessionId = exploreState.selectedSessionId,
+                    heatmapCells = exploreState.heatmapCells,
+                    showHeatmap = exploreState.overlayMode == ExploreOverlayMode.HEATMAP,
+                    exploreColorMode = exploreState.pathColorMode,
+                    onPathClick = { sid -> onAction(TrackingAction.SelectExploreSession(sid)) },
+                    mapHeight = 256.dp,
+                    emptyLabel = "No GPS routes recorded in ${exploreState.timeframe.label.lowercase()}",
+                    showLayerSwitcher = true,
+                )
+
+                Spacer(modifier = Modifier.height(PulseSpacing.xs))
+
+                if (exploreState.overlayMode == ExploreOverlayMode.HEATMAP) {
+                    HeatmapLegendRow(cellCount = stats.exploredCellCount)
+                } else {
+                    ExplorePathColorRow(
+                        selectedMode = exploreState.pathColorMode,
+                        onSelect = { onAction(TrackingAction.SelectExplorePathColorMode(it)) },
+                    )
+                }
+            }
+        }
+
+        // Session Kind + Activity Filter Bar
+        item(key = "explore_kind_activity_filters", contentType = "filter_row") {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    SessionKindFilter.entries.forEach { kindFilter ->
+                        val selected = kindFilter == exploreState.sessionKindFilter
+                        FilterChip(
+                            selected = selected,
+                            onClick = { onAction(TrackingAction.SelectExploreKindFilter(kindFilter)) },
+                            modifier = Modifier.heightIn(min = 48.dp),
+                            label = { Text(kindFilter.label, maxLines = 1) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = pulseColors.hydration.copy(alpha = 0.20f),
+                                selectedLabelColor = pulseColors.hydration,
+                            ),
+                        )
+                    }
+                    ActivityFilterChips(
+                        selectedActivity = exploreState.activityFilter,
+                        onSelect = { onAction(TrackingAction.SelectExploreActivityFilter(it)) },
+                    )
+                }
+            }
+        }
+
+        // Aggregate History Summary Strip (tnum)
+        item(key = "explore_stats_strip", contentType = "stats_strip") {
+            PulseCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(PulseSpacing.sm),
+                ) {
+                    MetricReadout(
+                        label = "DISTANCE",
+                        value = totalDistVal,
+                        unit = totalDistUnit,
+                        accentColor = pulseColors.steps,
+                        valueStyle = PulseTheme.metricTypography.metricTitle,
+                        supportingText = "${stats.totalSessions} sessions",
+                        modifier = Modifier.weight(1f),
+                    )
+                    MetricReadout(
+                        label = "ELEV GAIN",
+                        value = totalElevVal,
+                        unit = totalElevUnit,
+                        accentColor = pulseColors.elevation,
+                        valueStyle = PulseTheme.metricTypography.metricTitle,
+                        supportingText = "${stats.exploredCellCount} corridors",
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                Spacer(modifier = Modifier.height(PulseSpacing.xs))
+                HorizontalDivider(color = pulseColors.cardBorder)
+                Spacer(modifier = Modifier.height(PulseSpacing.xs))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(PulseSpacing.sm),
+                ) {
+                    MetricReadout(
+                        label = "MOVING TIME",
+                        value = TrackingFormatters.formatCompactDuration(stats.totalMovingDurationMs),
+                        accentColor = pulseColors.hydration,
+                        valueStyle = PulseTheme.metricTypography.metricTitle,
+                        modifier = Modifier.weight(1f),
+                    )
+                    MetricReadout(
+                        label = "CORRIDORS",
+                        value = stats.exploredCellCount.toString(),
+                        unit = "cells",
+                        accentColor = pulseColors.utilityAmber,
+                        valueStyle = PulseTheme.metricTypography.metricTitle,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        }
+
+        // Selectable Routes Carousel
+        item(key = "explore_carousel_header", contentType = "section_header") {
+            SectionHeader(
+                title = "Mapped Paths (${exploreState.paths.size})",
+                subtitle = if (exploreState.selectedSessionId != null) {
+                    "Tap selected route to clear focus or open detail"
+                } else {
+                    "Tap a path to highlight it on the map"
+                },
+            )
+        }
+
+        if (exploreState.paths.isEmpty()) {
+            item(key = "explore_empty", contentType = "empty_state") {
+                PulseEmptyState(
+                    title = "No Paths in View",
+                    description = "Try widening the timeframe filter or start recording an activity or location history session.",
+                    icon = Icons.Outlined.Map,
+                )
+            }
+        } else {
+            item(key = "explore_paths_carousel", contentType = "paths_carousel") {
+                LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(PulseSpacing.sm),
+                ) {
+                    items(
+                        items = exploreState.paths,
+                        key = { path -> "explore_path_${path.session.id}" },
+                        contentType = { "explore_path_card" },
+                    ) { path ->
+                        val isSelected = path.session.id == exploreState.selectedSessionId
+                        ExplorePathCarouselCard(
+                            path = path,
+                            isSelected = isSelected,
+                            unitSystem = unitSystem,
+                            onSelect = {
+                                val next = if (isSelected) null else path.session.id
+                                onAction(TrackingAction.SelectExploreSession(next))
+                            },
+                            onOpenDetail = { onOpenSessionDetail(path.session.id) },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun OverlayModeToggle(
+    selectedMode: ExploreOverlayMode,
+    onSelect: (ExploreOverlayMode) -> Unit,
+) {
+    val pulseColors = PulseTheme.colors
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = pulseColors.elevatedSurface,
+        border = BorderStroke(1.dp, pulseColors.cardBorder),
+    ) {
+        Row(
+            modifier = Modifier.padding(2.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            ExploreOverlayMode.entries.forEach { mode ->
+                val selected = mode == selectedMode
+                val icon = if (mode == ExploreOverlayMode.HEATMAP) {
+                    Icons.Outlined.Whatshot
+                } else {
+                    Icons.Outlined.Layers
+                }
+                Row(
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(
+                            if (selected) MaterialTheme.colorScheme.primary else Color.Transparent,
+                        )
+                        .clickable(role = Role.Tab, onClick = { onSelect(mode) })
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = if (selected) MaterialTheme.colorScheme.onPrimary else pulseColors.mutedText,
+                        modifier = Modifier.size(15.dp),
+                    )
+                    Text(
+                        text = if (mode == ExploreOverlayMode.HEATMAP) "Heat" else "Paths",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        color = if (selected) MaterialTheme.colorScheme.onPrimary else pulseColors.mutedText,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HeatmapLegendRow(cellCount: Int) {
+    val pulseColors = PulseTheme.colors
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(6.dp)
+                .clip(CircleShape)
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(
+                            PulsePalette.HydrationCyan,
+                            PulsePalette.StepsLime,
+                            PulsePalette.UtilityAmber,
+                            PulsePalette.CaloriesCoral,
+                        ),
+                    ),
+                ),
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = "Rarely Visited",
+                style = MaterialTheme.typography.labelSmall,
+                color = pulseColors.mutedText,
+            )
+            Text(
+                text = "$cellCount hot cells",
+                style = PulseTheme.metricTypography.metricLabel,
+                color = pulseColors.utilityAmber,
+            )
+            Text(
+                text = "High Traffic",
+                style = MaterialTheme.typography.labelSmall,
+                color = pulseColors.mutedText,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ExplorePathColorRow(
+    selectedMode: ExplorePathColorMode,
+    onSelect: (ExplorePathColorMode) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = "Color:",
+            style = MaterialTheme.typography.labelSmall,
+            color = PulseTheme.colors.mutedText,
+        )
+        ExplorePathColorMode.entries.forEach { mode ->
+            val selected = mode == selectedMode
+            FilterChip(
+                selected = selected,
+                onClick = { onSelect(mode) },
+                modifier = Modifier.heightIn(min = 48.dp),
+                label = { Text(mode.label, maxLines = 1) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun ExplorePathCarouselCard(
+    path: HistoricalRoutePath,
+    isSelected: Boolean,
+    unitSystem: UnitSystem,
+    onSelect: () -> Unit,
+    onOpenDetail: () -> Unit,
+) {
+    val pulseColors = PulseTheme.colors
+    val session = path.session
+    val accent = activityColor(session.activityType)
+    val (distVal, distUnit) = TrackingFormatters.formatDistanceValueAndUnit(session.distanceMeters, unitSystem)
+
+    PulseCard(
+        modifier = Modifier.width(216.dp),
+        containerColor = if (isSelected) accent.copy(alpha = 0.12f) else pulseColors.cardSurface,
+        borderColor = if (isSelected) accent else pulseColors.cardBorder,
+        onClick = onSelect,
+        contentPadding = PaddingValues(PulseSpacing.sm),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(PulseSpacing.xs),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            RouteThumbnailCanvas(
+                points = path.points,
+                accentColor = accent,
+                modifier = Modifier.size(56.dp),
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = TrackingFormatters.formatSessionTitle(session),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = "$distVal $distUnit • ${TrackingFormatters.formatCompactDuration(session.movingDurationMs)}",
+                    style = PulseTheme.metricTypography.metricLabel,
+                    color = accent,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                SessionKindBadge(sessionKind = session.sessionKind)
+            }
+        }
+        Spacer(modifier = Modifier.height(6.dp))
+        Surface(
+            shape = RoundedCornerShape(8.dp),
+            color = pulseColors.elevatedSurface,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .clickable(onClick = onOpenDetail),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Open Detail",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Icon(
+                    imageVector = Icons.Outlined.ChevronRight,
+                    contentDescription = "Open workout detail",
+                    tint = pulseColors.mutedText,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ActivityFilterChips(
+    selectedActivity: ActivityType?,
+    onSelect: (ActivityType?) -> Unit,
+) {
+    val shortLabels = mapOf(
+        ActivityType.RUNNING to "Run",
+        ActivityType.WALKING to "Walk",
+        ActivityType.HIKING to "Hike",
+        ActivityType.CYCLING to "Ride",
+    )
+    ActivityType.entries.forEach { activity ->
+        val selected = selectedActivity == activity
+        FilterChip(
+            selected = selected,
+            onClick = { onSelect(if (selected) null else activity) },
+            modifier = Modifier.heightIn(min = 48.dp),
+            label = { Text(shortLabels[activity] ?: activity.displayName, maxLines = 1) },
+            leadingIcon = {
+                Icon(
+                    imageVector = activityIcon(activity),
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                )
+            },
+        )
     }
 }
 
@@ -587,8 +1179,13 @@ private fun LiveLapRowCard(
 @Composable
 private fun TrackingHistoryContent(
     historyState: UiState<ImmutableList<TrackingSession>>,
+    routePointsBySession: ImmutableMap<Long, ImmutableList<LocationPoint>>,
+    kindFilter: SessionKindFilter,
+    activityFilter: ActivityType?,
     unitSystem: UnitSystem,
     hasBarometer: Boolean,
+    onKindFilterChange: (SessionKindFilter) -> Unit,
+    onActivityFilterChange: (ActivityType?) -> Unit,
     onSessionClick: (Long) -> Unit,
     onRetry: () -> Unit,
     onStartNewWorkout: () -> Unit,
@@ -618,8 +1215,18 @@ private fun TrackingHistoryContent(
         }
 
         is UiState.Success -> {
-            val sessions = historyState.data
-            if (sessions.isEmpty()) {
+            val filtered = remember(historyState.data, kindFilter, activityFilter) {
+                historyState.data.filter { session ->
+                    val matchesKind = when (kindFilter) {
+                        SessionKindFilter.ALL -> true
+                        SessionKindFilter.ACTIVITY -> session.sessionKind == SessionKind.ACTIVITY_SESSION
+                        SessionKindFilter.LOCATION_HISTORY -> session.sessionKind == SessionKind.LOCATION_HISTORY
+                    }
+                    matchesKind && (activityFilter == null || session.activityType == activityFilter)
+                }
+            }
+
+            if (historyState.data.isEmpty()) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -630,7 +1237,7 @@ private fun TrackingHistoryContent(
                         title = "No Recorded Workouts",
                         description = "Start a live workout to record GPS routes, elevation contours, and per-kilometer splits.",
                         icon = Icons.Outlined.History,
-                        actionLabel = "Go to Live Track",
+                        actionLabel = "Go to Record",
                         onAction = onStartNewWorkout,
                     )
                 }
@@ -645,24 +1252,58 @@ private fun TrackingHistoryContent(
                     ),
                     verticalArrangement = Arrangement.spacedBy(PulseSpacing.sm),
                 ) {
+                    item(key = "history_filters", contentType = "filter_row") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            SessionKindFilter.entries.forEach { filter ->
+                                val selected = filter == kindFilter
+                                FilterChip(
+                                    selected = selected,
+                                    onClick = { onKindFilterChange(filter) },
+                                    modifier = Modifier.heightIn(min = 48.dp),
+                                    label = { Text(filter.label, maxLines = 1) },
+                                )
+                            }
+                            ActivityFilterChips(
+                                selectedActivity = activityFilter,
+                                onSelect = onActivityFilterChange,
+                            )
+                        }
+                    }
+
                     item(key = "history_summary_header", contentType = "section_header") {
                         SectionHeader(
-                            title = "Recorded Sessions (${sessions.size})",
-                            subtitle = "Tap any workout for route map, elevation chart & splits",
+                            title = "Activity Feed (${filtered.size})",
+                            subtitle = "Tap any session for OSM map, replay & edit",
                         )
                     }
 
-                    items(
-                        items = sessions,
-                        key = { session -> session.id },
-                        contentType = { "tracking_session" },
-                    ) { session ->
-                        SessionHistoryCard(
-                            session = session,
-                            unitSystem = unitSystem,
-                            hasBarometer = hasBarometer,
-                            onClick = { onSessionClick(session.id) },
-                        )
+                    if (filtered.isEmpty()) {
+                        item(key = "history_filtered_empty", contentType = "empty_state") {
+                            PulseEmptyState(
+                                title = "No Matching Sessions",
+                                description = "Adjust the activity or kind filters above to see your recorded history.",
+                                icon = Icons.Outlined.History,
+                            )
+                        }
+                    } else {
+                        items(
+                            items = filtered,
+                            key = { session -> session.id },
+                            contentType = { "tracking_session" },
+                        ) { session ->
+                            SessionHistoryCard(
+                                session = session,
+                                routePoints = routePointsBySession[session.id] ?: persistentListOf(),
+                                unitSystem = unitSystem,
+                                hasBarometer = hasBarometer,
+                                onClick = { onSessionClick(session.id) },
+                            )
+                        }
                     }
                 }
             }
@@ -673,11 +1314,13 @@ private fun TrackingHistoryContent(
 @Composable
 private fun SessionHistoryCard(
     session: TrackingSession,
+    routePoints: ImmutableList<LocationPoint>,
     unitSystem: UnitSystem,
     hasBarometer: Boolean,
     onClick: () -> Unit,
 ) {
     val pulseColors = PulseTheme.colors
+    val accent = activityColor(session.activityType)
     val (distVal, distUnit) = TrackingFormatters.formatDistanceValueAndUnit(
         distanceMeters = session.distanceMeters,
         unitSystem = unitSystem,
@@ -696,43 +1339,53 @@ private fun SessionHistoryCard(
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(PulseSpacing.sm),
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(PulseSpacing.sm),
-                modifier = Modifier.weight(1f),
-            ) {
-                Surface(
-                    shape = CircleShape,
-                    color = pulseColors.calories.copy(alpha = 0.16f),
-                    modifier = Modifier.size(40.dp),
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = activityIcon(session.activityType),
-                            contentDescription = null,
-                            tint = pulseColors.calories,
-                            modifier = Modifier.size(22.dp),
-                        )
-                    }
-                }
+            RouteThumbnailCanvas(
+                points = routePoints,
+                accentColor = accent,
+                modifier = Modifier.size(64.dp),
+            )
 
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = session.activityType.displayName,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = TrackingFormatters.formatSessionDate(session.startedAtEpochMs),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = pulseColors.mutedText,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = TrackingFormatters.formatSessionTitle(session),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = TrackingFormatters.formatSessionDate(session.startedAtEpochMs),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = pulseColors.mutedText,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    SessionKindBadge(sessionKind = session.sessionKind)
+                    session.perceivedEffort?.let { rpe ->
+                        val rpeColor = rpeAccentColor(rpe)
+                        Surface(
+                            shape = RoundedCornerShape(999.dp),
+                            color = rpeColor.copy(alpha = 0.14f),
+                            border = BorderStroke(1.dp, rpeColor.copy(alpha = 0.45f)),
+                        ) {
+                            Text(
+                                text = "RPE $rpe",
+                                style = PulseTheme.metricTypography.metricLabel,
+                                color = rpeColor,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                            )
+                        }
+                    }
                 }
             }
 
@@ -740,6 +1393,17 @@ private fun SessionHistoryCard(
                 imageVector = Icons.Outlined.ChevronRight,
                 contentDescription = "Open workout detail",
                 tint = pulseColors.mutedText,
+            )
+        }
+
+        if (session.notes.isNotBlank()) {
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = session.notes,
+                style = MaterialTheme.typography.bodySmall,
+                color = pulseColors.mutedText,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
             )
         }
 
@@ -761,8 +1425,10 @@ private fun SessionHistoryCard(
                 modifier = Modifier.weight(1f),
             )
             MetricReadout(
-                label = "TIME",
-                value = TrackingFormatters.formatDuration(session.activeDurationMs),
+                label = "MOVING TIME",
+                value = TrackingFormatters.formatDuration(
+                    session.movingDurationMs.coerceAtLeast(session.activeDurationMs),
+                ),
                 accentColor = pulseColors.hydration,
                 valueStyle = PulseTheme.metricTypography.metricTitle,
                 supportingText = "${TrackingFormatters.formatCalories(session.activeCaloriesKcal)} kcal",

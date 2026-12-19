@@ -9,6 +9,7 @@ import com.pulsetrack.core.database.dao.PrivacyZoneDao
 import com.pulsetrack.core.database.dao.TrackingDao
 import com.pulsetrack.core.database.dao.UserProfileDao
 import com.pulsetrack.core.database.mapper.toModel
+import com.pulsetrack.core.model.MapLayerStyle
 import com.pulsetrack.core.model.UiState
 import com.pulsetrack.core.model.UnitSystem
 import com.pulsetrack.feature.tracking.SessionDetailRoute
@@ -50,21 +51,27 @@ class SessionDetailViewModel @Inject constructor(
     }
 
     private val routeColorMode = MutableStateFlow(RouteColorMode.SPEED)
+    private val mapLayerStyle = MutableStateFlow(MapLayerStyle.STREETS)
     private val replayProgress = MutableStateFlow(0f)
     private val isReplaying = MutableStateFlow(false)
+    private val isDeleted = MutableStateFlow(false)
     private val retryTrigger = MutableStateFlow(0)
 
     private var replayJob: Job? = null
 
     private val replayControlFlow = combine(
         routeColorMode,
+        mapLayerStyle,
         replayProgress,
         isReplaying,
-    ) { colorMode, progress, playing ->
+        isDeleted,
+    ) { colorMode, layerStyle, progress, playing, deleted ->
         ReplayControlSnapshot(
             routeColorMode = colorMode,
+            mapLayerStyle = layerStyle,
             replayProgress = progress,
             isReplaying = playing,
+            isDeleted = deleted,
         )
     }
 
@@ -81,10 +88,14 @@ class SessionDetailViewModel @Inject constructor(
             replayControlFlow,
         ) { sessionEntity, pointEntities, zoneEntities, unitSystem, replay ->
             if (sessionEntity == null) {
-                return@combine UiState.Error(
-                    message = "Workout session #$sessionId could not be found.",
-                    retryable = false,
-                )
+                return@combine if (replay.isDeleted) {
+                    UiState.Loading
+                } else {
+                    UiState.Error(
+                        message = "Workout session #$sessionId could not be found.",
+                        retryable = false,
+                    )
+                }
             }
 
             val session = sessionEntity.toModel()
@@ -118,6 +129,7 @@ class SessionDetailViewModel @Inject constructor(
                     splits = splits,
                     unitSystem = unitSystem,
                     routeColorMode = replay.routeColorMode,
+                    mapLayerStyle = replay.mapLayerStyle,
                     replayProgress = replay.replayProgress,
                     isReplaying = replay.isReplaying,
                     replayMarker = replayMarker,
@@ -125,6 +137,7 @@ class SessionDetailViewModel @Inject constructor(
                     maxAltitudeMeters = maxAlt,
                     averageSpeedMps = avgSpeedMps,
                     privacyTrimmedCount = trimmedCount,
+                    isDeleted = replay.isDeleted,
                 ),
             )
         }
@@ -149,6 +162,10 @@ class SessionDetailViewModel @Inject constructor(
                 routeColorMode.value = action.mode
             }
 
+            is SessionDetailAction.SelectMapLayerStyle -> {
+                mapLayerStyle.value = action.style
+            }
+
             is SessionDetailAction.ScrubReplay -> {
                 pauseReplay()
                 replayProgress.value = action.progress.coerceIn(0f, 1f)
@@ -165,6 +182,36 @@ class SessionDetailViewModel @Inject constructor(
             SessionDetailAction.ResetReplay -> {
                 pauseReplay()
                 replayProgress.value = 0f
+            }
+
+            is SessionDetailAction.UpdateSessionMetadata -> {
+                val cleanTitle = action.title.trim()
+                val cleanNotes = action.notes.trim()
+                val clampedRpe = action.perceivedEffort?.coerceIn(1, 10)
+                viewModelScope.launch {
+                    runCatching {
+                        trackingDao.updateSessionMetadata(
+                            sessionId = sessionId,
+                            title = cleanTitle,
+                            activityType = action.activityType.name,
+                            notes = cleanNotes,
+                            perceivedEffort = clampedRpe,
+                        )
+                    }
+                }
+            }
+
+            SessionDetailAction.DeleteSession -> {
+                pauseReplay()
+                isDeleted.value = true
+                viewModelScope.launch {
+                    val result = runCatching {
+                        trackingDao.deleteSession(sessionId)
+                    }
+                    if (result.isFailure) {
+                        isDeleted.value = false
+                    }
+                }
             }
 
             SessionDetailAction.Retry -> {
@@ -209,8 +256,10 @@ class SessionDetailViewModel @Inject constructor(
 
     private data class ReplayControlSnapshot(
         val routeColorMode: RouteColorMode,
+        val mapLayerStyle: MapLayerStyle,
         val replayProgress: Float,
         val isReplaying: Boolean,
+        val isDeleted: Boolean,
     )
 
     companion object {

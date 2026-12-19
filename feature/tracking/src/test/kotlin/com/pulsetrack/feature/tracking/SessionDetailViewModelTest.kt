@@ -7,6 +7,7 @@ import com.pulsetrack.core.database.entity.PrivacyZoneEntity
 import com.pulsetrack.core.database.entity.TrackingSessionEntity
 import com.pulsetrack.core.model.ActivityType
 import com.pulsetrack.core.model.ElevationSource
+import com.pulsetrack.core.model.MapLayerStyle
 import com.pulsetrack.core.model.UiState
 import com.pulsetrack.feature.tracking.model.RouteColorMode
 import com.pulsetrack.feature.tracking.model.SessionDetailAction
@@ -158,6 +159,69 @@ class SessionDetailViewModelTest {
         advanceUntilIdle()
 
         assertTrue(viewModel.uiState.value is UiState.Error)
+        collectJob.cancel()
+    }
+
+    @Test
+    fun editMetadataLayerStyleAndDeleteSessionPersistToDao() = runTest(testDispatcher) {
+        val baseTime = 1_700_000_000_000L
+        trackingDao.sessionsFlow.value = listOf(
+            TrackingSessionEntity(
+                id = 77L,
+                activityType = ActivityType.RUNNING.name,
+                startedAtEpochMs = baseTime,
+                endedAtEpochMs = baseTime + 600_000L,
+                activeDurationMs = 600_000L,
+                movingDurationMs = 580_000L,
+                distanceMeters = 2_000.0,
+                steps = 1_900,
+                elevationGainMeters = 30.0,
+                elevationLossMeters = 20.0,
+                activeCaloriesKcal = 150.0,
+                averagePaceSecPerKm = 290.0,
+                maxSpeedMps = 4.2,
+                elevationSource = ElevationSource.BAROMETER.name,
+                isCompleted = true,
+                notes = "Initial notes",
+                title = "Morning Jog",
+                perceivedEffort = 5,
+            ),
+        )
+
+        val viewModel = SessionDetailViewModel(
+            savedStateHandle = SavedStateHandle(mapOf("sessionId" to 77L)),
+            trackingDao = trackingDao,
+            privacyZoneDao = privacyZoneDao,
+            userProfileDao = profileDao,
+        )
+
+        val collectJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect {}
+        }
+        advanceUntilIdle()
+
+        viewModel.onAction(SessionDetailAction.SelectMapLayerStyle(MapLayerStyle.TOPO))
+        viewModel.onAction(
+            SessionDetailAction.UpdateSessionMetadata(
+                title = "Ridge Trail Run",
+                activityType = ActivityType.HIKING,
+                notes = "Technical climb",
+                perceivedEffort = 8,
+            ),
+        )
+        advanceUntilIdle()
+
+        val updated = viewModel.uiState.value as UiState.Success
+        assertEquals(MapLayerStyle.TOPO, updated.data.mapLayerStyle)
+        assertEquals("Ridge Trail Run", updated.data.session.title)
+        assertEquals(ActivityType.HIKING, updated.data.session.activityType)
+        assertEquals("Technical climb", updated.data.session.notes)
+        assertEquals(8, updated.data.session.perceivedEffort)
+
+        viewModel.onAction(SessionDetailAction.DeleteSession)
+        advanceUntilIdle()
+
+        assertTrue(trackingDao.getSessionById(77L) == null)
         collectJob.cancel()
     }
 }

@@ -162,4 +162,27 @@ object TrackingFormatters {
 
     fun splitDistanceUnitLabel(unitSystem: UnitSystem): String =
         if (unitSystem == UnitSystem.METRIC) "km" else "mi"
+
+    fun formatSessionTitle(session: com.pulsetrack.core.model.TrackingSession): String =
+        session.title.trim().ifBlank { session.activityType.displayName }
+
+    fun formatCompactDuration(durationMs: Long): String {
+        val totalSeconds = (durationMs / 1000L).coerceAtLeast(0L)
+        val hours = totalSeconds / 3600L
+        val minutes = (totalSeconds % 3600L) / 60L
+        val seconds = totalSeconds % 60L
+        return when {
+            hours > 0L -> "${hours}h ${minutes}m"
+            minutes > 0L -> "${minutes}m ${seconds}s"
+            else -> "${seconds}s"
+        }
+    }
+
+    fun rpeLabel(effort: Int): String = when (effort.coerceIn(1, 10)) {
+        in 1..2 -> "Recovery"
+        in 3..4 -> "Easy"
+        in 5..6 -> "Moderate"
+        in 7..8 -> "Hard"
+        else -> "Max Effort"
+    }
 }

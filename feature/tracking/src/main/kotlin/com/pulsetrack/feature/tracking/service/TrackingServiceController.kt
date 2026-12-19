@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.content.ContextCompat
 import com.pulsetrack.core.model.ActivityType
+import com.pulsetrack.core.model.SessionKind
 import com.pulsetrack.core.sensors.LocationTrackingService
 import com.pulsetrack.core.sensors.TrackingSessionManager
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -21,10 +22,16 @@ import javax.inject.Singleton
  * with graceful Android 14+ foreground-service permission degradation.
  */
 interface TrackingServiceController {
-    fun start(activityType: ActivityType, autoTagActivity: Boolean)
+    fun start(
+        activityType: ActivityType,
+        autoTagActivity: Boolean,
+        sessionKind: SessionKind = SessionKind.ACTIVITY_SESSION,
+    )
+
     fun pause()
     fun resume()
     fun lap()
+    fun finishForReview()
     fun stop()
 }
 
@@ -36,11 +43,16 @@ class AndroidTrackingServiceController @Inject constructor(
 
     private val fallbackScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    override fun start(activityType: ActivityType, autoTagActivity: Boolean) {
+    override fun start(
+        activityType: ActivityType,
+        autoTagActivity: Boolean,
+        sessionKind: SessionKind,
+    ) {
         val intent = LocationTrackingService.createStartIntent(
             context = context,
             activityType = activityType,
             autoTagActivity = autoTagActivity,
+            sessionKind = sessionKind,
         )
 
         val canPromoteForeground = canSafelyStartForegroundService()
@@ -60,6 +72,7 @@ class AndroidTrackingServiceController @Inject constructor(
                 trackingSessionManager.startSession(
                     activityType = activityType,
                     autoTagActivity = autoTagActivity,
+                    sessionKind = sessionKind,
                 )
             }
         }
@@ -89,6 +102,15 @@ class AndroidTrackingServiceController @Inject constructor(
         }.isSuccess
         if (!dispatched) {
             trackingSessionManager.recordLap()
+        }
+    }
+
+    override fun finishForReview() {
+        val dispatched = runCatching {
+            context.startService(LocationTrackingService.createFinishForReviewIntent(context))
+        }.isSuccess
+        if (!dispatched) {
+            trackingSessionManager.finishSessionForReview()
         }
     }
 
