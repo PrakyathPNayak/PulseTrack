@@ -1,5 +1,6 @@
 package com.pulsetrack.core.database
 
+import com.pulsetrack.core.database.entity.CachedFoodEntity
 import com.pulsetrack.core.database.entity.TrackingSessionEntity
 import com.pulsetrack.core.database.mapper.toEntity
 import com.pulsetrack.core.database.mapper.toModel
@@ -7,9 +8,15 @@ import com.pulsetrack.core.model.ActivityType
 import com.pulsetrack.core.model.CounterTapLog
 import com.pulsetrack.core.model.DrinkType
 import com.pulsetrack.core.model.ElevationSource
+import com.pulsetrack.core.model.FoodItem
+import com.pulsetrack.core.model.FoodServing
+import com.pulsetrack.core.model.FoodSource
 import com.pulsetrack.core.model.Gender
 import com.pulsetrack.core.model.HydrationLog
 import com.pulsetrack.core.model.LocationPoint
+import com.pulsetrack.core.model.MealType
+import com.pulsetrack.core.model.NutritionFacts
+import com.pulsetrack.core.model.NutritionLog
 import com.pulsetrack.core.model.PrivacyZone
 import com.pulsetrack.core.model.SessionKind
 import com.pulsetrack.core.model.TrackingSession
@@ -20,6 +27,7 @@ import com.pulsetrack.core.model.UtilityItemType
 import com.pulsetrack.core.model.UtilityProfile
 import com.pulsetrack.core.model.VesselPreset
 import com.pulsetrack.core.model.WeightLog
+import kotlinx.collections.immutable.persistentListOf
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -162,5 +170,86 @@ class DatabaseMappersTest {
         assertEquals(SessionKind.ACTIVITY_SESSION, model.sessionKind)
         assertEquals("", model.title)
         assertEquals(null, model.perceivedEffort)
+    }
+
+    @Test
+    fun `nutrition log and cached food round trip through entities and handle invalid json`() {
+        val facts = NutritionFacts(
+            caloriesKcal = 250.0,
+            proteinGrams = 22.0,
+            carbsGrams = 24.0,
+            fatGrams = 7.0,
+            saturatedFatGrams = 2.0,
+            polyunsaturatedFatGrams = 1.5,
+            monounsaturatedFatGrams = 2.5,
+            transFatGrams = 0.0,
+            cholesterolMg = 45.0,
+            sodiumMg = 320.0,
+            potassiumMg = 410.0,
+            fiberGrams = 4.0,
+            sugarGrams = 6.0,
+            addedSugarsGrams = 2.0,
+            vitaminAMcg = 80.0,
+            vitaminCMg = 15.0,
+            vitaminDMcg = 1.5,
+            calciumMg = 120.0,
+            ironMg = 2.4,
+        )
+        val nutritionLog = NutritionLog(
+            id = 17L,
+            foodId = "fs-42",
+            foodName = "Greek Yogurt Bowl",
+            brandName = "Chobani",
+            mealType = MealType.BREAKFAST,
+            servingDescription = "1 bowl (220g)",
+            servingsCount = 1.5,
+            nutrition = facts,
+            source = FoodSource.FATSECRET,
+            loggedAtEpochMs = 1_700_000_000_000L,
+        )
+        assertEquals(nutritionLog, nutritionLog.toEntity().toModel())
+
+        val foodItem = FoodItem(
+            foodId = "fs-42",
+            name = "Greek Yogurt Bowl",
+            brandName = "Chobani",
+            foodType = "Brand",
+            source = FoodSource.FATSECRET,
+            servings = persistentListOf(
+                FoodServing(
+                    servingId = "s-1",
+                    description = "1 cup",
+                    metricAmount = 227.0,
+                    metricUnit = "g",
+                    numberOfUnits = 1.0,
+                    measurementDescription = "cup",
+                    nutrition = facts,
+                    isDefault = true,
+                ),
+            ),
+            isFavorite = true,
+            foodUrl = "https://foods.fatsecret.com/42",
+            allergens = persistentListOf("Milk"),
+            preferences = persistentListOf("Vegetarian"),
+        )
+        assertEquals(foodItem, foodItem.toEntity(lastUsedEpochMs = 999L).toModel())
+
+        val malformed = CachedFoodEntity(
+            foodId = "bad-json",
+            name = "Corrupt Entry",
+            brandName = null,
+            foodType = "Generic",
+            source = "UNKNOWN_SOURCE",
+            servingsJson = "{not valid json",
+            allergensJson = "bad",
+            preferencesJson = "bad",
+            foodUrl = null,
+            isFavorite = false,
+            lastUsedEpochMs = 0L,
+        ).toModel()
+        assertEquals(FoodSource.FATSECRET, malformed.source)
+        assertEquals(0, malformed.servings.size)
+        assertEquals(0, malformed.allergens.size)
+        assertEquals(0, malformed.preferences.size)
     }
 }

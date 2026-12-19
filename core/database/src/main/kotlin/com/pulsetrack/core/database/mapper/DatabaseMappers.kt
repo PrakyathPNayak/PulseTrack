@@ -1,8 +1,10 @@
 package com.pulsetrack.core.database.mapper
 
+import com.pulsetrack.core.database.entity.CachedFoodEntity
 import com.pulsetrack.core.database.entity.CounterTapLogEntity
 import com.pulsetrack.core.database.entity.HydrationLogEntity
 import com.pulsetrack.core.database.entity.LocationPointEntity
+import com.pulsetrack.core.database.entity.NutritionLogEntity
 import com.pulsetrack.core.database.entity.PrivacyZoneEntity
 import com.pulsetrack.core.database.entity.TrackingSessionEntity
 import com.pulsetrack.core.database.entity.UserProfileEntity
@@ -14,9 +16,15 @@ import com.pulsetrack.core.model.ActivityType
 import com.pulsetrack.core.model.CounterTapLog
 import com.pulsetrack.core.model.DrinkType
 import com.pulsetrack.core.model.ElevationSource
+import com.pulsetrack.core.model.FoodItem
+import com.pulsetrack.core.model.FoodServing
+import com.pulsetrack.core.model.FoodSource
 import com.pulsetrack.core.model.Gender
 import com.pulsetrack.core.model.HydrationLog
 import com.pulsetrack.core.model.LocationPoint
+import com.pulsetrack.core.model.MealType
+import com.pulsetrack.core.model.NutritionFacts
+import com.pulsetrack.core.model.NutritionLog
 import com.pulsetrack.core.model.PrivacyZone
 import com.pulsetrack.core.model.SessionKind
 import com.pulsetrack.core.model.TrackingSession
@@ -27,6 +35,15 @@ import com.pulsetrack.core.model.UtilityItemType
 import com.pulsetrack.core.model.UtilityProfile
 import com.pulsetrack.core.model.VesselPreset
 import com.pulsetrack.core.model.WeightLog
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.toImmutableList
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+
+private val nutritionJson = Json {
+    ignoreUnknownKeys = true
+    encodeDefaults = true
+}
 
 private inline fun <reified T : Enum<T>> safeEnumValueOf(raw: String, fallback: T): T =
     runCatching { enumValueOf<T>(raw) }.getOrDefault(fallback)
@@ -253,4 +270,107 @@ fun PrivacyZone.toEntity(): PrivacyZoneEntity = PrivacyZoneEntity(
     radiusMeters = radiusMeters,
     isEnabled = isEnabled,
     createdAtEpochMs = createdAtEpochMs,
+)
+
+fun NutritionLogEntity.toModel(): NutritionLog = NutritionLog(
+    id = id,
+    foodId = foodId,
+    foodName = foodName,
+    brandName = brandName,
+    mealType = safeEnumValueOf(mealType, MealType.SNACKS),
+    servingDescription = servingDescription,
+    servingsCount = servingsCount,
+    nutrition = NutritionFacts(
+        caloriesKcal = caloriesKcal,
+        proteinGrams = proteinGrams,
+        carbsGrams = carbsGrams,
+        fatGrams = fatGrams,
+        saturatedFatGrams = saturatedFatGrams,
+        polyunsaturatedFatGrams = polyunsaturatedFatGrams,
+        monounsaturatedFatGrams = monounsaturatedFatGrams,
+        transFatGrams = transFatGrams,
+        cholesterolMg = cholesterolMg,
+        sodiumMg = sodiumMg,
+        potassiumMg = potassiumMg,
+        fiberGrams = fiberGrams,
+        sugarGrams = sugarGrams,
+        addedSugarsGrams = addedSugarsGrams,
+        vitaminAMcg = vitaminAMcg,
+        vitaminCMg = vitaminCMg,
+        vitaminDMcg = vitaminDMcg,
+        calciumMg = calciumMg,
+        ironMg = ironMg,
+    ),
+    source = safeEnumValueOf(source, FoodSource.FATSECRET),
+    loggedAtEpochMs = loggedAtEpochMs,
+)
+
+fun NutritionLog.toEntity(): NutritionLogEntity = NutritionLogEntity(
+    id = id,
+    foodId = foodId,
+    foodName = foodName,
+    brandName = brandName,
+    mealType = mealType.name,
+    servingDescription = servingDescription,
+    servingsCount = servingsCount,
+    caloriesKcal = nutrition.caloriesKcal,
+    proteinGrams = nutrition.proteinGrams,
+    carbsGrams = nutrition.carbsGrams,
+    fatGrams = nutrition.fatGrams,
+    saturatedFatGrams = nutrition.saturatedFatGrams,
+    polyunsaturatedFatGrams = nutrition.polyunsaturatedFatGrams,
+    monounsaturatedFatGrams = nutrition.monounsaturatedFatGrams,
+    transFatGrams = nutrition.transFatGrams,
+    cholesterolMg = nutrition.cholesterolMg,
+    sodiumMg = nutrition.sodiumMg,
+    potassiumMg = nutrition.potassiumMg,
+    fiberGrams = nutrition.fiberGrams,
+    sugarGrams = nutrition.sugarGrams,
+    addedSugarsGrams = nutrition.addedSugarsGrams,
+    vitaminAMcg = nutrition.vitaminAMcg,
+    vitaminCMg = nutrition.vitaminCMg,
+    vitaminDMcg = nutrition.vitaminDMcg,
+    calciumMg = nutrition.calciumMg,
+    ironMg = nutrition.ironMg,
+    source = source.name,
+    loggedAtEpochMs = loggedAtEpochMs,
+)
+
+fun CachedFoodEntity.toModel(): FoodItem {
+    val servings = runCatching {
+        nutritionJson.decodeFromString<List<FoodServing>>(servingsJson).toImmutableList()
+    }.getOrDefault(persistentListOf())
+    val allergens = runCatching {
+        nutritionJson.decodeFromString<List<String>>(allergensJson).toImmutableList()
+    }.getOrDefault(persistentListOf())
+    val preferences = runCatching {
+        nutritionJson.decodeFromString<List<String>>(preferencesJson).toImmutableList()
+    }.getOrDefault(persistentListOf())
+
+    return FoodItem(
+        foodId = foodId,
+        name = name,
+        brandName = brandName,
+        foodType = foodType,
+        source = safeEnumValueOf(source, FoodSource.FATSECRET),
+        servings = servings,
+        isFavorite = isFavorite,
+        foodUrl = foodUrl,
+        allergens = allergens,
+        preferences = preferences,
+    )
+}
+
+fun FoodItem.toEntity(lastUsedEpochMs: Long = 0L): CachedFoodEntity = CachedFoodEntity(
+    foodId = foodId,
+    name = name,
+    brandName = brandName,
+    foodType = foodType,
+    source = source.name,
+    servingsJson = nutritionJson.encodeToString(servings.toList()),
+    allergensJson = nutritionJson.encodeToString(allergens.toList()),
+    preferencesJson = nutritionJson.encodeToString(preferences.toList()),
+    foodUrl = foodUrl,
+    isFavorite = isFavorite,
+    lastUsedEpochMs = lastUsedEpochMs,
 )

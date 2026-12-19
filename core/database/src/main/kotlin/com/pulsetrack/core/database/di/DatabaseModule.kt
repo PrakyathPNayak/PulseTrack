@@ -8,6 +8,7 @@ import androidx.datastore.preferences.preferencesDataStoreFile
 import androidx.room.Room
 import com.pulsetrack.core.database.PulseTrackDatabase
 import com.pulsetrack.core.database.dao.HydrationDao
+import com.pulsetrack.core.database.dao.NutritionDao
 import com.pulsetrack.core.database.dao.PrivacyZoneDao
 import com.pulsetrack.core.database.dao.TrackingDao
 import com.pulsetrack.core.database.dao.UserProfileDao
@@ -32,7 +33,10 @@ object DatabaseModule {
         PulseTrackDatabase::class.java,
         PulseTrackDatabase.DATABASE_NAME,
     )
-        .addMigrations(PulseTrackDatabase.MIGRATION_1_2)
+        .addMigrations(
+            PulseTrackDatabase.MIGRATION_1_2,
+            PulseTrackDatabase.MIGRATION_2_3,
+        )
         .fallbackToDestructiveMigrationOnDowngrade()
         .build()
 
@@ -50,6 +54,9 @@ object DatabaseModule {
 
     @Provides
     fun providePrivacyZoneDao(db: PulseTrackDatabase): PrivacyZoneDao = db.privacyZoneDao()
+
+    @Provides
+    fun provideNutritionDao(db: PulseTrackDatabase): NutritionDao = db.nutritionDao()
 
     @Provides
     @Singleton

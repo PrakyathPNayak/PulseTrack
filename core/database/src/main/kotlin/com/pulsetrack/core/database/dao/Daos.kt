@@ -6,9 +6,11 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Update
+import com.pulsetrack.core.database.entity.CachedFoodEntity
 import com.pulsetrack.core.database.entity.CounterTapLogEntity
 import com.pulsetrack.core.database.entity.HydrationLogEntity
 import com.pulsetrack.core.database.entity.LocationPointEntity
+import com.pulsetrack.core.database.entity.NutritionLogEntity
 import com.pulsetrack.core.database.entity.PrivacyZoneEntity
 import com.pulsetrack.core.database.entity.TrackingSessionEntity
 import com.pulsetrack.core.database.entity.UserProfileEntity
@@ -213,4 +215,51 @@ interface PrivacyZoneDao {
 
     @Query("DELETE FROM privacy_zones WHERE id = :id")
     suspend fun deleteZoneById(id: Long)
+}
+
+@Dao
+interface NutritionDao {
+    @Query("SELECT * FROM nutrition_logs WHERE loggedAtEpochMs BETWEEN :startEpochMs AND :endEpochMs ORDER BY loggedAtEpochMs DESC, id DESC")
+    fun observeLogsInRange(startEpochMs: Long, endEpochMs: Long): Flow<List<NutritionLogEntity>>
+
+    @Query("SELECT * FROM nutrition_logs WHERE loggedAtEpochMs BETWEEN :startEpochMs AND :endEpochMs ORDER BY loggedAtEpochMs DESC, id DESC")
+    suspend fun getLogsInRange(startEpochMs: Long, endEpochMs: Long): List<NutritionLogEntity>
+
+    @Query("SELECT * FROM nutrition_logs ORDER BY loggedAtEpochMs DESC, id DESC LIMIT :limit")
+    fun observeRecentLogs(limit: Int = 30): Flow<List<NutritionLogEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertLog(log: NutritionLogEntity): Long
+
+    @Update
+    suspend fun updateLog(log: NutritionLogEntity)
+
+    @Query("DELETE FROM nutrition_logs WHERE id = :id")
+    suspend fun deleteLog(id: Long)
+
+    @Query("SELECT * FROM cached_foods ORDER BY isFavorite DESC, lastUsedEpochMs DESC, name ASC")
+    fun observeCachedFoods(): Flow<List<CachedFoodEntity>>
+
+    @Query("SELECT * FROM cached_foods WHERE isFavorite = 1 ORDER BY lastUsedEpochMs DESC, name ASC")
+    fun observeFavoriteFoods(): Flow<List<CachedFoodEntity>>
+
+    @Query("SELECT * FROM cached_foods WHERE source = 'CUSTOM' ORDER BY lastUsedEpochMs DESC, name ASC")
+    fun observeCustomFoods(): Flow<List<CachedFoodEntity>>
+
+    @Query("SELECT * FROM cached_foods WHERE foodId = :foodId LIMIT 1")
+    suspend fun getCachedFoodById(foodId: String): CachedFoodEntity?
+
+    @Query(
+        "SELECT * FROM cached_foods WHERE name LIKE '%' || :query || '%' OR COALESCE(brandName, '') LIKE '%' || :query || '%' ORDER BY isFavorite DESC, lastUsedEpochMs DESC, name ASC",
+    )
+    suspend fun searchCachedFoods(query: String): List<CachedFoodEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertCachedFood(food: CachedFoodEntity)
+
+    @Query("UPDATE cached_foods SET isFavorite = :isFavorite WHERE foodId = :foodId")
+    suspend fun setFavorite(foodId: String, isFavorite: Boolean)
+
+    @Query("DELETE FROM cached_foods WHERE foodId = :foodId")
+    suspend fun deleteCachedFood(foodId: String)
 }

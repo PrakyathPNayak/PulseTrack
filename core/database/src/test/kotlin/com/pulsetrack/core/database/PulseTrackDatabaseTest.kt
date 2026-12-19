@@ -6,13 +6,18 @@ import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.pulsetrack.core.database.entity.CachedFoodEntity
 import com.pulsetrack.core.database.entity.LocationPointEntity
+import com.pulsetrack.core.database.entity.NutritionLogEntity
 import com.pulsetrack.core.database.entity.TrackingSessionEntity
 import com.pulsetrack.core.database.preferences.UserPreferencesDataStore
 import com.pulsetrack.core.model.ActivityType
+import com.pulsetrack.core.model.CalorieGoalMode
 import com.pulsetrack.core.model.DashboardCardConfig
 import com.pulsetrack.core.model.DashboardCardType
 import com.pulsetrack.core.model.ElevationSource
+import com.pulsetrack.core.model.FoodSource
+import com.pulsetrack.core.model.MealType
 import com.pulsetrack.core.model.ThemeMode
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
@@ -266,8 +271,157 @@ class PulseTrackDatabaseTest {
             assertEquals(60, updated.hydrationReminderIntervalMinutes)
             assertEquals(2, updated.dashboardCards.size)
             assertEquals(DashboardCardType.HYDRATION, updated.dashboardCards.first().type)
+
+            assertEquals(CalorieGoalMode.MAINTAIN, initial.calorieGoalMode)
+            assertEquals(null, initial.customDailyCalorieGoal)
+            assertEquals(30, initial.macroProteinPct)
+            assertEquals(40, initial.macroCarbsPct)
+            assertEquals(30, initial.macroFatPct)
+            assertEquals("", initial.fatSecretClientId)
+
+            store.setCalorieGoalMode(CalorieGoalMode.LOSE)
+            store.setCustomDailyCalorieGoal(2100)
+            store.setMacroSplit(proteinPct = 35, carbsPct = 35, fatPct = 30)
+            store.setFatSecretCredentials(
+                clientId = "  test-client-id  ",
+                clientSecret = "  test-secret  ",
+                proxyBaseUrl = " https://proxy.example.com ",
+            )
+            val nutritionPrefs = store.preferences.first()
+            assertEquals(CalorieGoalMode.LOSE, nutritionPrefs.calorieGoalMode)
+            assertEquals(2100, nutritionPrefs.customDailyCalorieGoal)
+            assertEquals(35, nutritionPrefs.macroProteinPct)
+            assertEquals(35, nutritionPrefs.macroCarbsPct)
+            assertEquals(30, nutritionPrefs.macroFatPct)
+            assertEquals("test-client-id", nutritionPrefs.fatSecretClientId)
+            assertEquals("test-secret", nutritionPrefs.fatSecretClientSecret)
+            assertEquals("https://proxy.example.com", nutritionPrefs.fatSecretProxyBaseUrl)
+
+            store.setCustomDailyCalorieGoal(null)
+            assertEquals(null, store.preferences.first().customDailyCalorieGoal)
         } finally {
             scope.cancel()
         }
+    }
+
+    @Test
+    fun `nutrition dao supports crud range queries favorites custom filter and cached search`() = runTest {
+        val dao = database.nutritionDao()
+        val id1 = dao.insertLog(
+            NutritionLogEntity(
+                foodId = "f1",
+                foodName = "Banana",
+                brandName = null,
+                mealType = MealType.BREAKFAST.name,
+                servingDescription = "1 medium",
+                servingsCount = 1.0,
+                caloriesKcal = 105.0,
+                proteinGrams = 1.3,
+                carbsGrams = 27.0,
+                fatGrams = 0.4,
+                saturatedFatGrams = 0.1,
+                polyunsaturatedFatGrams = 0.1,
+                monounsaturatedFatGrams = 0.0,
+                transFatGrams = 0.0,
+                cholesterolMg = 0.0,
+                sodiumMg = 1.0,
+                potassiumMg = 422.0,
+                fiberGrams = 3.1,
+                sugarGrams = 14.4,
+                addedSugarsGrams = 0.0,
+                vitaminAMcg = 4.0,
+                vitaminCMg = 10.3,
+                vitaminDMcg = 0.0,
+                calciumMg = 6.0,
+                ironMg = 0.3,
+                source = FoodSource.FATSECRET.name,
+                loggedAtEpochMs = 10_000L,
+            ),
+        )
+        val id2 = dao.insertLog(
+            NutritionLogEntity(
+                foodId = "f2",
+                foodName = "Protein Shake",
+                brandName = "Optimum",
+                mealType = MealType.SNACKS.name,
+                servingDescription = "1 scoop",
+                servingsCount = 2.0,
+                caloriesKcal = 240.0,
+                proteinGrams = 48.0,
+                carbsGrams = 6.0,
+                fatGrams = 2.0,
+                saturatedFatGrams = 1.0,
+                polyunsaturatedFatGrams = 0.0,
+                monounsaturatedFatGrams = 0.0,
+                transFatGrams = 0.0,
+                cholesterolMg = 60.0,
+                sodiumMg = 260.0,
+                potassiumMg = 300.0,
+                fiberGrams = 0.0,
+                sugarGrams = 2.0,
+                addedSugarsGrams = 0.0,
+                vitaminAMcg = 0.0,
+                vitaminCMg = 0.0,
+                vitaminDMcg = 0.0,
+                calciumMg = 260.0,
+                ironMg = 0.0,
+                source = FoodSource.CUSTOM.name,
+                loggedAtEpochMs = 50_000L,
+            ),
+        )
+
+        assertEquals(listOf(id2, id1), dao.observeRecentLogs(limit = 10).first().map { it.id })
+        assertEquals(listOf(id2), dao.observeLogsInRange(40_000L, 60_000L).first().map { it.id })
+        assertEquals(listOf(id1), dao.getLogsInRange(0L, 20_000L).map { it.id })
+
+        val updatedEntity = dao.getLogsInRange(0L, 20_000L).first().copy(caloriesKcal = 120.0)
+        dao.updateLog(updatedEntity)
+        assertEquals(120.0, dao.getLogsInRange(0L, 20_000L).first().caloriesKcal, 1e-6)
+
+        dao.deleteLog(id1)
+        assertEquals(listOf(id2), dao.observeRecentLogs(limit = 10).first().map { it.id })
+
+        dao.upsertCachedFood(
+            CachedFoodEntity(
+                foodId = "fs-1",
+                name = "Chicken Breast",
+                brandName = null,
+                foodType = "Generic",
+                source = FoodSource.FATSECRET.name,
+                servingsJson = "[]",
+                allergensJson = "[]",
+                preferencesJson = "[]",
+                foodUrl = null,
+                isFavorite = false,
+                lastUsedEpochMs = 1_000L,
+            ),
+        )
+        dao.upsertCachedFood(
+            CachedFoodEntity(
+                foodId = "cust-1",
+                name = "Homemade Chili",
+                brandName = "Kitchen",
+                foodType = "Custom",
+                source = FoodSource.CUSTOM.name,
+                servingsJson = "[]",
+                allergensJson = "[]",
+                preferencesJson = "[]",
+                foodUrl = null,
+                isFavorite = false,
+                lastUsedEpochMs = 2_000L,
+            ),
+        )
+
+        assertEquals(2, dao.observeCachedFoods().first().size)
+        assertEquals(listOf("cust-1"), dao.observeCustomFoods().first().map { it.foodId })
+        assertEquals(listOf("cust-1"), dao.searchCachedFoods("kitchen").map { it.foodId })
+        assertEquals(listOf("fs-1"), dao.searchCachedFoods("chicken").map { it.foodId })
+
+        dao.setFavorite("fs-1", true)
+        assertEquals(listOf("fs-1"), dao.observeFavoriteFoods().first().map { it.foodId })
+        assertEquals("fs-1", dao.observeCachedFoods().first().first().foodId)
+
+        dao.deleteCachedFood("cust-1")
+        assertEquals(listOf("fs-1"), dao.observeCachedFoods().first().map { it.foodId })
     }
 }

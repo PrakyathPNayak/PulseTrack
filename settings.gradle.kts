@@ -34,4 +34,5 @@ include(
     ":feature:hydration",
     ":feature:utility",
     ":feature:widgets",
+    ":feature:nutrition",
 )

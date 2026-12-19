@@ -69,6 +69,7 @@ enum class DashboardCardType(val displayName: String) {
     PERSONAL_RECORDS("Personal Records"),
     INSIGHTS("Insights"),
     QUICK_UTILITY("Quick Utility"),
+    NUTRITION("Nutrition"),
 }
 
 @Serializable
@@ -104,4 +105,32 @@ enum class MapLayerStyle(val displayName: String) {
     DARK_ROADS("Dark Roads"),
     TOPO("Topo & Trails"),
     OFFLINE_CANVAS("Offline Grid"),
+}
+
+@Serializable
+enum class MealType(
+    val displayName: String,
+    val sortOrder: Int,
+) {
+    BREAKFAST("Breakfast", 0),
+    LUNCH("Lunch", 1),
+    DINNER("Dinner", 2),
+    SNACKS("Snacks", 3),
+}
+
+@Serializable
+enum class CalorieGoalMode(
+    val displayName: String,
+    val adjustmentKcal: Int,
+) {
+    LOSE("Lose", -500),
+    MAINTAIN("Maintain", 0),
+    GAIN("Gain", 300),
+}
+
+@Serializable
+enum class FoodSource(val displayName: String) {
+    FATSECRET("FatSecret"),
+    CUSTOM("Custom"),
+    OFFLINE_CATALOG("Offline"),
 }

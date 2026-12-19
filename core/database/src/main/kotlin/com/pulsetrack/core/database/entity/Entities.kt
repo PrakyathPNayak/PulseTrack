@@ -176,3 +176,53 @@ data class PrivacyZoneEntity(
     val isEnabled: Boolean,
     val createdAtEpochMs: Long,
 )
+
+@Entity(
+    tableName = "nutrition_logs",
+    indices = [Index(value = ["loggedAtEpochMs"])],
+)
+data class NutritionLogEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val foodId: String,
+    val foodName: String,
+    val brandName: String?,
+    val mealType: String,
+    val servingDescription: String,
+    val servingsCount: Double,
+    val caloriesKcal: Double,
+    val proteinGrams: Double,
+    val carbsGrams: Double,
+    val fatGrams: Double,
+    val saturatedFatGrams: Double,
+    val polyunsaturatedFatGrams: Double,
+    val monounsaturatedFatGrams: Double,
+    val transFatGrams: Double,
+    val cholesterolMg: Double,
+    val sodiumMg: Double,
+    val potassiumMg: Double,
+    val fiberGrams: Double,
+    val sugarGrams: Double,
+    val addedSugarsGrams: Double,
+    val vitaminAMcg: Double,
+    val vitaminCMg: Double,
+    val vitaminDMcg: Double,
+    val calciumMg: Double,
+    val ironMg: Double,
+    val source: String,
+    val loggedAtEpochMs: Long,
+)
+
+@Entity(tableName = "cached_foods")
+data class CachedFoodEntity(
+    @PrimaryKey val foodId: String,
+    val name: String,
+    val brandName: String?,
+    val foodType: String,
+    val source: String,
+    val servingsJson: String,
+    val allergensJson: String,
+    val preferencesJson: String,
+    val foodUrl: String?,
+    val isFavorite: Boolean,
+    val lastUsedEpochMs: Long,
+)

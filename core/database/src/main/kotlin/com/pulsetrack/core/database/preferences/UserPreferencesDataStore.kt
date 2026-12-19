@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import com.pulsetrack.core.model.CalorieGoalMode
 import com.pulsetrack.core.model.DashboardCardConfig
 import com.pulsetrack.core.model.DashboardCardType
 import com.pulsetrack.core.model.ThemeMode
@@ -32,6 +33,14 @@ data class UserPreferences(
     val dashboardCards: ImmutableList<DashboardCardConfig> = DefaultDashboardCards,
     val hydrationReminderEnabled: Boolean = true,
     val hydrationReminderIntervalMinutes: Int = 90,
+    val calorieGoalMode: CalorieGoalMode = CalorieGoalMode.MAINTAIN,
+    val customDailyCalorieGoal: Int? = null,
+    val macroProteinPct: Int = 30,
+    val macroCarbsPct: Int = 40,
+    val macroFatPct: Int = 30,
+    val fatSecretClientId: String = "",
+    val fatSecretClientSecret: String = "",
+    val fatSecretProxyBaseUrl: String = "",
 )
 
 val DefaultDashboardCards: ImmutableList<DashboardCardConfig> = DashboardCardType.entries
@@ -73,6 +82,10 @@ class UserPreferencesDataStore @Inject constructor(
                 ?.takeIf { it.isNotEmpty() }
                 ?: DefaultDashboardCards
 
+            val calorieGoalMode = prefs[KEY_CALORIE_GOAL_MODE]
+                ?.let { raw -> runCatching { CalorieGoalMode.valueOf(raw) }.getOrNull() }
+                ?: CalorieGoalMode.MAINTAIN
+
             UserPreferences(
                 themeMode = themeMode,
                 dynamicColor = prefs[KEY_DYNAMIC_COLOR] ?: false,
@@ -82,6 +95,14 @@ class UserPreferencesDataStore @Inject constructor(
                 hydrationReminderEnabled = prefs[KEY_HYDRATION_REMINDER_ENABLED] ?: true,
                 hydrationReminderIntervalMinutes = (prefs[KEY_HYDRATION_REMINDER_INTERVAL] ?: 90)
                     .coerceIn(15, 360),
+                calorieGoalMode = calorieGoalMode,
+                customDailyCalorieGoal = prefs[KEY_CUSTOM_DAILY_CALORIE_GOAL]?.coerceIn(1200, 10_000),
+                macroProteinPct = (prefs[KEY_MACRO_PROTEIN_PCT] ?: 30).coerceIn(0, 100),
+                macroCarbsPct = (prefs[KEY_MACRO_CARBS_PCT] ?: 40).coerceIn(0, 100),
+                macroFatPct = (prefs[KEY_MACRO_FAT_PCT] ?: 30).coerceIn(0, 100),
+                fatSecretClientId = prefs[KEY_FATSECRET_CLIENT_ID].orEmpty(),
+                fatSecretClientSecret = prefs[KEY_FATSECRET_CLIENT_SECRET].orEmpty(),
+                fatSecretProxyBaseUrl = prefs[KEY_FATSECRET_PROXY_BASE_URL].orEmpty(),
             )
         }
 
@@ -113,6 +134,40 @@ class UserPreferencesDataStore @Inject constructor(
         }
     }
 
+    suspend fun setCalorieGoalMode(mode: CalorieGoalMode) {
+        dataStore.edit { it[KEY_CALORIE_GOAL_MODE] = mode.name }
+    }
+
+    suspend fun setCustomDailyCalorieGoal(goalKcal: Int?) {
+        dataStore.edit {
+            if (goalKcal == null) {
+                it.remove(KEY_CUSTOM_DAILY_CALORIE_GOAL)
+            } else {
+                it[KEY_CUSTOM_DAILY_CALORIE_GOAL] = goalKcal.coerceIn(1200, 10_000)
+            }
+        }
+    }
+
+    suspend fun setMacroSplit(proteinPct: Int, carbsPct: Int, fatPct: Int) {
+        dataStore.edit {
+            it[KEY_MACRO_PROTEIN_PCT] = proteinPct.coerceIn(0, 100)
+            it[KEY_MACRO_CARBS_PCT] = carbsPct.coerceIn(0, 100)
+            it[KEY_MACRO_FAT_PCT] = fatPct.coerceIn(0, 100)
+        }
+    }
+
+    suspend fun setFatSecretCredentials(
+        clientId: String,
+        clientSecret: String,
+        proxyBaseUrl: String = "",
+    ) {
+        dataStore.edit {
+            it[KEY_FATSECRET_CLIENT_ID] = clientId.trim()
+            it[KEY_FATSECRET_CLIENT_SECRET] = clientSecret.trim()
+            it[KEY_FATSECRET_PROXY_BASE_URL] = proxyBaseUrl.trim()
+        }
+    }
+
     companion object {
         private val KEY_THEME_MODE = stringPreferencesKey("theme_mode")
         private val KEY_DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color")
@@ -121,5 +176,13 @@ class UserPreferencesDataStore @Inject constructor(
         private val KEY_DASHBOARD_CARDS = stringPreferencesKey("dashboard_cards")
         private val KEY_HYDRATION_REMINDER_ENABLED = booleanPreferencesKey("hydration_reminder_enabled")
         private val KEY_HYDRATION_REMINDER_INTERVAL = intPreferencesKey("hydration_reminder_interval_min")
+        private val KEY_CALORIE_GOAL_MODE = stringPreferencesKey("calorie_goal_mode")
+        private val KEY_CUSTOM_DAILY_CALORIE_GOAL = intPreferencesKey("custom_daily_calorie_goal")
+        private val KEY_MACRO_PROTEIN_PCT = intPreferencesKey("macro_protein_pct")
+        private val KEY_MACRO_CARBS_PCT = intPreferencesKey("macro_carbs_pct")
+        private val KEY_MACRO_FAT_PCT = intPreferencesKey("macro_fat_pct")
+        private val KEY_FATSECRET_CLIENT_ID = stringPreferencesKey("fatsecret_client_id")
+        private val KEY_FATSECRET_CLIENT_SECRET = stringPreferencesKey("fatsecret_client_secret")
+        private val KEY_FATSECRET_PROXY_BASE_URL = stringPreferencesKey("fatsecret_proxy_base_url")
     }
 }

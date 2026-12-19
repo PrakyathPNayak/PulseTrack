@@ -220,6 +220,8 @@ private fun DashboardSuccessBody(
                         onNavigateToTracking = onNavigateToTracking,
                         onNavigateToHydration = onNavigateToHydration,
                     )
+
+                    DashboardCardType.NUTRITION -> Unit
                 }
             }
         }
