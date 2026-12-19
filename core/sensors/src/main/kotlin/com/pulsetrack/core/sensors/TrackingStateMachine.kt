@@ -23,6 +23,8 @@ class TrackingStateMachine(
     private val clock: Clock,
     private val elevationDeadbandMeters: Double = DEFAULT_ELEVATION_DEADBAND_METERS,
     private val maxGpsAccuracyMeters: Float = DEFAULT_MAX_GPS_ACCURACY_METERS,
+    private val initialAnchorMaxAccuracyMeters: Float = DEFAULT_INITIAL_ANCHOR_MAX_ACCURACY_METERS,
+    private val coarsePermissionMaxAccuracyMeters: Float = DEFAULT_COARSE_PERMISSION_MAX_ACCURACY_METERS,
     private val maxPlausibleSpeedMps: Double = DEFAULT_MAX_PLAUSIBLE_SPEED_MPS,
     private val gpsStaleTimeoutMs: Long = DEFAULT_GPS_STALE_TIMEOUT_MS,
     private val autoPauseSpeedThresholdMps: Double = DEFAULT_AUTO_PAUSE_SPEED_THRESHOLD_MPS,
@@ -74,9 +76,11 @@ class TrackingStateMachine(
     // Sensor fusion state
     private var barometerAvailable: Boolean = true
     private var barometerSampleReceived: Boolean = false
+    private var hasFineLocationPermission: Boolean = true
     private var lastGpsSample: GpsSample? = null
     private var lastGpsRealtimeMs: Long? = null
     private var lastGpsAltitudeForGrade: Double? = null
+    private var lastGpsWasAnchorOnly: Boolean = false
     private var pauseGapPending: Boolean = false
 
     // Step counter baseline & rolling cadence window
@@ -132,6 +136,10 @@ class TrackingStateMachine(
 
     fun setAutoTagActivity(enabled: Boolean) {
         autoTagActivity = enabled
+    }
+
+    fun setLocationPermissionMode(hasFineLocation: Boolean) {
+        hasFineLocationPermission = hasFineLocation
     }
 
     fun setAutoPauseEnabled(enabled: Boolean): LiveTrackingMetrics {
@@ -282,9 +290,45 @@ class TrackingStateMachine(
         val nowRealtime = clock.elapsedRealtimeMs()
         gpsAccuracyMeters = sample.accuracyMeters
 
-        // Filter out inaccurate GPS fixes while surfacing accuracy to UI.
+        // Filter out inaccurate GPS fixes from route/distance accumulation.
+        // While waiting for a first accurate fix (or in Approximate-only mode),
+        // accept a coarse anchor so the map immediately centers on the user
+        // without creating bogus distance jumps.
         if (sample.accuracyMeters > maxGpsAccuracyMeters) {
+            val anchorLimit = if (hasFineLocationPermission) {
+                initialAnchorMaxAccuracyMeters
+            } else {
+                coarsePermissionMaxAccuracyMeters
+            }
+            if (sample.accuracyMeters <= anchorLimit &&
+                (routePoints.isEmpty() || (lastGpsWasAnchorOnly && routePoints.size == 1))
+            ) {
+                val anchorPoint = LocationPoint(
+                    sessionId = sessionId ?: 0L,
+                    latitude = sample.latitude,
+                    longitude = sample.longitude,
+                    altitudeMeters = sample.altitudeMeters,
+                    barometricAltitudeMeters = latestBarometricAltitudeMeters,
+                    accuracyMeters = sample.accuracyMeters,
+                    speedMps = 0f,
+                    recordedAtEpochMs = sample.timestampEpochMs ?: clock.currentTimeMs(),
+                    isMaskedByPrivacyZone = false,
+                )
+                if (routePoints.isEmpty()) {
+                    routePoints.add(anchorPoint)
+                } else {
+                    routePoints[0] = anchorPoint
+                }
+                lastGpsWasAnchorOnly = true
+            }
             return buildSnapshot()
+        }
+
+        // Replace temporary coarse anchor with the first accurate fix so the
+        // route polyline starts cleanly with zero distance spike.
+        if (lastGpsWasAnchorOnly && routePoints.size == 1) {
+            routePoints.clear()
+            lastGpsWasAnchorOnly = false
         }
 
         // Update GPS altitude fallback whenever barometer is absent or has not produced readings.
@@ -365,6 +409,7 @@ class TrackingStateMachine(
         lastGpsSample = sample
         lastGpsRealtimeMs = nowRealtime
         lastGpsAltitudeForGrade = currentAltForGrade
+        lastGpsWasAnchorOnly = false
         pauseGapPending = false
 
         routePoints.add(
@@ -630,6 +675,7 @@ class TrackingStateMachine(
         lastGpsSample = null
         lastGpsRealtimeMs = null
         lastGpsAltitudeForGrade = null
+        lastGpsWasAnchorOnly = false
         pauseGapPending = false
         lastRawStepCounter = null
         lastStepRealtimeMs = null
@@ -649,7 +695,10 @@ class TrackingStateMachine(
 
     companion object {
         const val DEFAULT_ELEVATION_DEADBAND_METERS = 2.5
-        const val DEFAULT_MAX_GPS_ACCURACY_METERS = 35f
+        const val DEFAULT_MAX_GPS_ACCURACY_METERS = 75f
+        const val DEFAULT_INITIAL_ANCHOR_MAX_ACCURACY_METERS = 250f
+        const val DEFAULT_COARSE_PERMISSION_MAX_ACCURACY_METERS = 2_500f
+        const val DEFAULT_PREVIEW_MAX_ACCURACY_METERS = 5_000f
         const val DEFAULT_MAX_PLAUSIBLE_SPEED_MPS = 25.0
         const val DEFAULT_GPS_STALE_TIMEOUT_MS = 15_000L
         const val DEFAULT_AUTO_PAUSE_SPEED_THRESHOLD_MPS = 0.45

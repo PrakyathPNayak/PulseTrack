@@ -14,6 +14,7 @@ import com.pulsetrack.core.database.mapper.toModel
 import com.pulsetrack.core.model.ActivityType
 import com.pulsetrack.core.model.Gender
 import com.pulsetrack.core.model.LiveTrackingMetrics
+import com.pulsetrack.core.model.LocationPoint
 import com.pulsetrack.core.model.PendingSessionDraft
 import com.pulsetrack.core.model.SessionKind
 import com.pulsetrack.core.model.TrackingSession
@@ -70,6 +71,21 @@ class TrackingSessionManager @Inject constructor(
     private val _isPassiveHistoryEnabled = MutableStateFlow(false)
     val isPassiveHistoryEnabled: StateFlow<Boolean> = _isPassiveHistoryEnabled.asStateFlow()
 
+    private val _previewLocation = MutableStateFlow<LocationPoint?>(null)
+    val previewLocation: StateFlow<LocationPoint?> = _previewLocation.asStateFlow()
+
+    private val _gpsSignal = MutableStateFlow(GpsSignalInfo())
+    val gpsSignal: StateFlow<GpsSignalInfo> = _gpsSignal.asStateFlow()
+
+    @Volatile
+    private var lastHasLocationPermission: Boolean = true
+
+    @Volatile
+    private var lastHasFineLocationPermission: Boolean = true
+
+    @Volatile
+    private var lastIsSystemLocationEnabled: Boolean = true
+
     fun refreshCapabilities(): SensorCapabilities {
         val capabilities = capabilitiesProvider.getCapabilities()
         _sensorCapabilities.value = capabilities
@@ -91,6 +107,99 @@ class TrackingSessionManager @Inject constructor(
 
     fun setPassiveHistoryEnabled(enabled: Boolean) {
         _isPassiveHistoryEnabled.value = enabled
+    }
+
+    fun setLocationContext(
+        hasLocationPermission: Boolean,
+        hasFineLocationPermission: Boolean,
+        isSystemLocationEnabled: Boolean,
+    ) {
+        lastHasLocationPermission = hasLocationPermission
+        lastHasFineLocationPermission = hasFineLocationPermission
+        lastIsSystemLocationEnabled = isSystemLocationEnabled
+        synchronized(lock) {
+            stateMachine.setLocationPermissionMode(hasFineLocationPermission)
+        }
+        val current = _gpsSignal.value
+        when {
+            !hasLocationPermission -> {
+                _gpsSignal.value = classifyGpsSignal(
+                    accuracyMeters = null,
+                    provider = null,
+                    timestampEpochMs = null,
+                    hasLocationPermission = false,
+                    hasFineLocationPermission = false,
+                    isSystemLocationEnabled = isSystemLocationEnabled,
+                )
+            }
+            !isSystemLocationEnabled -> {
+                _gpsSignal.value = classifyGpsSignal(
+                    accuracyMeters = null,
+                    provider = null,
+                    timestampEpochMs = null,
+                    hasLocationPermission = true,
+                    hasFineLocationPermission = hasFineLocationPermission,
+                    isSystemLocationEnabled = false,
+                    errorMessage = "Location services are turned off in system settings",
+                )
+            }
+            current.state == GpsSignalState.UNKNOWN ||
+                current.state == GpsSignalState.DISABLED ||
+                current.state == GpsSignalState.PERMISSION_DENIED -> {
+                _gpsSignal.value = classifyGpsSignal(
+                    accuracyMeters = null,
+                    provider = null,
+                    timestampEpochMs = null,
+                    hasLocationPermission = true,
+                    hasFineLocationPermission = hasFineLocationPermission,
+                    isSystemLocationEnabled = true,
+                )
+            }
+            current.lastFixAccuracyMeters != null -> {
+                _gpsSignal.value = classifyGpsSignal(
+                    accuracyMeters = current.lastFixAccuracyMeters,
+                    provider = current.lastFixProvider,
+                    timestampEpochMs = current.lastFixEpochMs,
+                    hasLocationPermission = true,
+                    hasFineLocationPermission = hasFineLocationPermission,
+                    isSystemLocationEnabled = true,
+                )
+            }
+        }
+    }
+
+    fun updateGpsSignal(info: GpsSignalInfo) {
+        _gpsSignal.value = info
+    }
+
+    /**
+     * Seeds or updates the map preview marker (used before Start, on Explore tab,
+     * and in Approximate-only mode) accepting fixes up to 5000m accuracy so the
+     * user immediately sees their real location instead of a hardcoded default.
+     */
+    fun onPreviewLocation(sample: GpsSample, provider: String = sample.provider ?: "GPS") {
+        if (sample.accuracyMeters > TrackingStateMachine.DEFAULT_PREVIEW_MAX_ACCURACY_METERS) {
+            return
+        }
+        val recordedAt = sample.timestampEpochMs?.takeIf { it > 0L } ?: clock.currentTimeMs()
+        _previewLocation.value = LocationPoint(
+            sessionId = 0L,
+            latitude = sample.latitude,
+            longitude = sample.longitude,
+            altitudeMeters = sample.altitudeMeters,
+            accuracyMeters = sample.accuracyMeters,
+            speedMps = (sample.speedMps ?: 0f).coerceAtLeast(0f),
+            recordedAtEpochMs = recordedAt,
+            isMaskedByPrivacyZone = false,
+        )
+        _gpsSignal.value = classifyGpsSignal(
+            accuracyMeters = sample.accuracyMeters,
+            provider = provider,
+            timestampEpochMs = recordedAt,
+            hasLocationPermission = lastHasLocationPermission,
+            hasFineLocationPermission = lastHasFineLocationPermission,
+            isSystemLocationEnabled = lastIsSystemLocationEnabled,
+        )
     }
 
     suspend fun startSession(
@@ -154,6 +263,28 @@ class TrackingSessionManager @Inject constructor(
     }
 
     fun onGpsFix(sample: GpsSample) {
+        val provider = sample.provider ?: "GPS"
+        val recordedAt = sample.timestampEpochMs?.takeIf { it > 0L } ?: clock.currentTimeMs()
+        if (sample.accuracyMeters <= TrackingStateMachine.DEFAULT_PREVIEW_MAX_ACCURACY_METERS) {
+            _previewLocation.value = LocationPoint(
+                sessionId = 0L,
+                latitude = sample.latitude,
+                longitude = sample.longitude,
+                altitudeMeters = sample.altitudeMeters,
+                accuracyMeters = sample.accuracyMeters,
+                speedMps = (sample.speedMps ?: 0f).coerceAtLeast(0f),
+                recordedAtEpochMs = recordedAt,
+                isMaskedByPrivacyZone = false,
+            )
+        }
+        _gpsSignal.value = classifyGpsSignal(
+            accuracyMeters = sample.accuracyMeters,
+            provider = provider,
+            timestampEpochMs = recordedAt,
+            hasLocationPermission = lastHasLocationPermission,
+            hasFineLocationPermission = lastHasFineLocationPermission,
+            isSystemLocationEnabled = lastIsSystemLocationEnabled,
+        )
         synchronized(lock) {
             stateMachine.onGpsFix(sample)
             publishLockedState()

@@ -153,9 +153,9 @@ class TrackingStateMachineTest {
         // Start point
         machine.onGpsFix(GpsSample(latitude = 37.7749, longitude = -122.4194, altitudeMeters = 10.0, accuracyMeters = 6f))
 
-        // Poor accuracy fix (> 35m) should be rejected from route & distance
+        // Warm-up fix at 55m (<= 75m) should be accepted; poor fix (> 75m) should be rejected once locked
         clock.advanceBy(5_000L)
-        machine.onGpsFix(GpsSample(latitude = 37.7849, longitude = -122.4194, altitudeMeters = 10.0, accuracyMeters = 60f))
+        machine.onGpsFix(GpsSample(latitude = 37.7849, longitude = -122.4194, altitudeMeters = 10.0, accuracyMeters = 120f))
         assertEquals(0.0, machine.currentMetrics.distanceMeters, 0.01)
         assertEquals(1, machine.currentMetrics.routePoints.size)
 
@@ -364,5 +364,182 @@ class TrackingStateMachineTest {
         assertEquals(SessionKind.LOCATION_HISTORY, completed!!.session.sessionKind)
         assertEquals("Afternoon Location History", completed.session.title)
         assertEquals(15_000L, completed.session.movingDurationMs)
+    }
+
+    @Test
+    fun warmupFixAt55m_isAcceptedUnder75mThreshold() {
+        machine.start(ActivityType.RUNNING, autoTagActivity = false)
+        val afterWarmup = machine.onGpsFix(
+            GpsSample(latitude = 12.9716, longitude = 77.5946, accuracyMeters = 55f, provider = "Fused"),
+        )
+        assertEquals(1, afterWarmup.routePoints.size)
+        assertEquals(55f, afterWarmup.gpsAccuracyMeters)
+        assertEquals(12.9716, afterWarmup.routePoints.first().latitude, 1e-5)
+    }
+
+    @Test
+    fun initialCoarseAnchorAt180m_populatesMapWithoutBogusDistanceJump() {
+        machine.start(ActivityType.WALKING, autoTagActivity = false)
+        val afterCoarse = machine.onGpsFix(
+            GpsSample(latitude = 12.9716, longitude = 77.5946, accuracyMeters = 180f, provider = "Network"),
+        )
+        assertEquals(1, afterCoarse.routePoints.size)
+        assertEquals(0.0, afterCoarse.distanceMeters, 0.01)
+        assertEquals(180f, afterCoarse.gpsAccuracyMeters)
+
+        // First accurate fix 500m away replaces the temporary anchor with zero distance spike
+        clock.advanceBy(4_000L)
+        val afterLock = machine.onGpsFix(
+            GpsSample(latitude = 12.9760, longitude = 77.5946, accuracyMeters = 10f, provider = "Fused"),
+        )
+        assertEquals(1, afterLock.routePoints.size)
+        assertEquals(0.0, afterLock.distanceMeters, 0.01)
+        assertEquals(12.9760, afterLock.routePoints.first().latitude, 1e-5)
+        assertEquals(10f, afterLock.gpsAccuracyMeters)
+
+        // Subsequent accurate fix accumulates real distance
+        clock.advanceBy(30_000L)
+        val afterMove = machine.onGpsFix(
+            GpsSample(latitude = 12.9770, longitude = 77.5946, accuracyMeters = 8f, provider = "Fused"),
+        )
+        assertEquals(2, afterMove.routePoints.size)
+        assertTrue("Expected ~111m distance, got ${afterMove.distanceMeters}", afterMove.distanceMeters in 105.0..118.0)
+    }
+
+    @Test
+    fun approximateOnlyMode_accepts1500mAnchorWithoutDistanceJump() {
+        machine.setLocationPermissionMode(hasFineLocation = false)
+        machine.start(ActivityType.WALKING, autoTagActivity = false)
+
+        val firstCoarse = machine.onGpsFix(
+            GpsSample(latitude = 12.9716, longitude = 77.5946, accuracyMeters = 1500f, provider = "Network"),
+        )
+        assertEquals(1, firstCoarse.routePoints.size)
+        assertEquals(0.0, firstCoarse.distanceMeters, 0.01)
+        assertEquals(1500f, firstCoarse.gpsAccuracyMeters)
+
+        // Second approximate fix updates the single anchor instead of creating noisy jumps
+        clock.advanceBy(10_000L)
+        val secondCoarse = machine.onGpsFix(
+            GpsSample(latitude = 12.9780, longitude = 77.6010, accuracyMeters = 1200f, provider = "Network"),
+        )
+        assertEquals(1, secondCoarse.routePoints.size)
+        assertEquals(0.0, secondCoarse.distanceMeters, 0.01)
+        assertEquals(12.9780, secondCoarse.routePoints.first().latitude, 1e-5)
+    }
+
+    @Test
+    fun classifyGpsSignal_transitionsAcrossStatesCleanly() {
+        val searching = classifyGpsSignal(
+            accuracyMeters = null,
+            provider = null,
+            timestampEpochMs = null,
+            hasLocationPermission = true,
+            hasFineLocationPermission = true,
+            isSystemLocationEnabled = true,
+        )
+        assertEquals(GpsSignalState.SEARCHING, searching.state)
+
+        val coarse = classifyGpsSignal(
+            accuracyMeters = 180f,
+            provider = "Network",
+            timestampEpochMs = 1000L,
+            hasLocationPermission = true,
+            hasFineLocationPermission = true,
+            isSystemLocationEnabled = true,
+        )
+        assertEquals(GpsSignalState.ACQUIRING_COARSE, coarse.state)
+
+        val locked = classifyGpsSignal(
+            accuracyMeters = 55f,
+            provider = "Fused",
+            timestampEpochMs = 2000L,
+            hasLocationPermission = true,
+            hasFineLocationPermission = true,
+            isSystemLocationEnabled = true,
+        )
+        assertEquals(GpsSignalState.LOCKED, locked.state)
+
+        val approx = classifyGpsSignal(
+            accuracyMeters = 1200f,
+            provider = "Network",
+            timestampEpochMs = 3000L,
+            hasLocationPermission = true,
+            hasFineLocationPermission = false,
+            isSystemLocationEnabled = true,
+        )
+        assertEquals(GpsSignalState.APPROXIMATE_ONLY, approx.state)
+
+        val disabled = classifyGpsSignal(
+            accuracyMeters = null,
+            provider = null,
+            timestampEpochMs = null,
+            hasLocationPermission = true,
+            hasFineLocationPermission = true,
+            isSystemLocationEnabled = false,
+        )
+        assertEquals(GpsSignalState.DISABLED, disabled.state)
+    }
+
+    @Test
+    fun locationFallbackPolicy_triggersOnFailureOrTimeoutAndUsesZeroMinDistance() {
+        val activeConfig = LocationFallbackPolicy.resolveLocationRequestConfig(
+            sessionKind = SessionKind.ACTIVITY_SESSION,
+            hasFineLocationPermission = true,
+        )
+        assertEquals(0f, activeConfig.minUpdateDistanceMeters, 0.001f)
+        assertFalse(activeConfig.waitForAccurateLocation)
+        assertEquals(0L, activeConfig.maxUpdateDelayMillis)
+
+        assertTrue(
+            LocationFallbackPolicy.shouldTriggerFallback(
+                isFusedRegistered = false,
+                hasReceivedFix = false,
+                elapsedSinceRegistrationMs = 0L,
+                fusedFailed = true,
+                isSystemLocationEnabled = true,
+            ),
+        )
+        assertFalse(
+            LocationFallbackPolicy.shouldTriggerFallback(
+                isFusedRegistered = true,
+                hasReceivedFix = false,
+                elapsedSinceRegistrationMs = 2_000L,
+                fusedFailed = false,
+                isSystemLocationEnabled = true,
+            ),
+        )
+        assertTrue(
+            LocationFallbackPolicy.shouldTriggerFallback(
+                isFusedRegistered = true,
+                hasReceivedFix = false,
+                elapsedSinceRegistrationMs = 4_000L,
+                fusedFailed = false,
+                isSystemLocationEnabled = true,
+            ),
+        )
+        assertFalse(
+            LocationFallbackPolicy.shouldTriggerFallback(
+                isFusedRegistered = true,
+                hasReceivedFix = true,
+                elapsedSinceRegistrationMs = 10_000L,
+                fusedFailed = false,
+                isSystemLocationEnabled = true,
+            ),
+        )
+
+        val providersApi36 = LocationFallbackPolicy.resolveFallbackProviders(
+            availableProviders = listOf("network", "gps", "fused"),
+            enabledProviders = listOf("gps", "fused"),
+            sdkInt = 36,
+        )
+        assertEquals(listOf("fused", "gps"), providersApi36)
+
+        val providersApi29 = LocationFallbackPolicy.resolveFallbackProviders(
+            availableProviders = listOf("network", "gps", "fused"),
+            enabledProviders = listOf("network", "gps", "fused"),
+            sdkInt = 29,
+        )
+        assertEquals(listOf("gps", "network"), providersApi29)
     }
 }

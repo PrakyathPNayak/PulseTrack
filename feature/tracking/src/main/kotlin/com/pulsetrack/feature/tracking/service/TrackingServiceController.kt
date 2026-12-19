@@ -7,6 +7,7 @@ import android.os.Build
 import androidx.core.content.ContextCompat
 import com.pulsetrack.core.model.ActivityType
 import com.pulsetrack.core.model.SessionKind
+import com.pulsetrack.core.sensors.CurrentLocationFetcher
 import com.pulsetrack.core.sensors.LocationTrackingService
 import com.pulsetrack.core.sensors.TrackingSessionManager
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -33,12 +34,15 @@ interface TrackingServiceController {
     fun lap()
     fun finishForReview()
     fun stop()
+    fun refreshCurrentLocation() = Unit
+    fun refreshLocationUpdates() = Unit
 }
 
 @Singleton
 class AndroidTrackingServiceController @Inject constructor(
     @ApplicationContext private val context: Context,
     private val trackingSessionManager: TrackingSessionManager,
+    private val currentLocationFetcher: CurrentLocationFetcher,
 ) : TrackingServiceController {
 
     private val fallbackScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -122,6 +126,16 @@ class AndroidTrackingServiceController @Inject constructor(
             fallbackScope.launch {
                 trackingSessionManager.stopAndPersistSession()
             }
+        }
+    }
+
+    override fun refreshCurrentLocation() {
+        currentLocationFetcher.fetchPreviewLocation()
+    }
+
+    override fun refreshLocationUpdates() {
+        runCatching {
+            context.startService(LocationTrackingService.createRefreshLocationIntent(context))
         }
     }
 

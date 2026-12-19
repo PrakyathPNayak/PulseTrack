@@ -2,6 +2,8 @@ package com.pulsetrack.feature.tracking.domain
 
 import com.pulsetrack.core.model.ElevationSource
 import com.pulsetrack.core.model.UnitSystem
+import com.pulsetrack.core.sensors.GpsSignalInfo
+import com.pulsetrack.core.sensors.GpsSignalState
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -184,5 +186,57 @@ object TrackingFormatters {
         in 5..6 -> "Moderate"
         in 7..8 -> "Hard"
         else -> "Max Effort"
+    }
+
+    fun formatAccuracy(accuracyMeters: Float): String {
+        val safe = if (accuracyMeters.isFinite() && accuracyMeters >= 0f) accuracyMeters else 0f
+        return if (safe >= 1000f) {
+            String.format(Locale.US, "%.1fkm", safe / 1000f)
+        } else {
+            "${safe.roundToInt()}m"
+        }
+    }
+
+    fun formatGpsSignalPill(
+        signal: GpsSignalInfo,
+        hasLocationPermission: Boolean,
+        hasFineLocationPermission: Boolean,
+        isSystemLocationEnabled: Boolean,
+    ): String {
+        if (!hasLocationPermission) {
+            return "Location off • Step-only tracking mode"
+        }
+        if (!isSystemLocationEnabled || signal.state == GpsSignalState.DISABLED) {
+            return "Location services off"
+        }
+        val accuracy = signal.lastFixAccuracyMeters
+        val providerSuffix = signal.lastFixProvider?.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: ""
+        return when (signal.state) {
+            GpsSignalState.PERMISSION_DENIED -> "Location off • Step-only tracking mode"
+            GpsSignalState.DISABLED -> "Location services off"
+            GpsSignalState.ERROR -> signal.errorMessage?.takeIf { it.isNotBlank() } ?: "GPS error • Retrying..."
+            GpsSignalState.APPROXIMATE_ONLY -> if (accuracy != null) {
+                "Approximate • ±${formatAccuracy(accuracy)}"
+            } else {
+                "Approximate location only"
+            }
+            GpsSignalState.LOCKED -> if (accuracy != null) {
+                "GPS locked • ±${formatAccuracy(accuracy)}$providerSuffix"
+            } else {
+                "GPS locked"
+            }
+            GpsSignalState.ACQUIRING_COARSE -> if (accuracy != null) {
+                "Refining GPS • ±${formatAccuracy(accuracy)}"
+            } else {
+                "Refining GPS..."
+            }
+            GpsSignalState.SEARCHING, GpsSignalState.UNKNOWN -> {
+                if (!hasFineLocationPermission) {
+                    "Approximate location • Searching..."
+                } else {
+                    "Acquiring GPS fix..."
+                }
+            }
+        }
     }
 }

@@ -70,6 +70,7 @@ import com.pulsetrack.core.model.TrackingSession
 import com.pulsetrack.core.model.TrackingStatus
 import com.pulsetrack.core.model.UiState
 import com.pulsetrack.core.model.UnitSystem
+import com.pulsetrack.core.sensors.GpsSignalState
 import com.pulsetrack.feature.tracking.domain.TrackingFormatters
 import com.pulsetrack.feature.tracking.model.ExploreMapState
 import com.pulsetrack.feature.tracking.model.ExploreOverlayMode
@@ -104,6 +105,8 @@ fun TrackingScreen(
     onRequestPermissions: () -> Unit,
     onOpenAppSettings: () -> Unit,
     modifier: Modifier = Modifier,
+    onRequestPreciseLocation: () -> Unit = onRequestPermissions,
+    onOpenLocationSettings: () -> Unit = onOpenAppSettings,
 ) {
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -139,6 +142,8 @@ fun TrackingScreen(
                         state = state,
                         onAction = onAction,
                         onRequestPermissions = onRequestPermissions,
+                        onRequestPreciseLocation = onRequestPreciseLocation,
+                        onOpenLocationSettings = onOpenLocationSettings,
                         onOpenAppSettings = onOpenAppSettings,
                     )
                 }
@@ -148,6 +153,7 @@ fun TrackingScreen(
                         exploreState = state.exploreState,
                         mapLayerStyle = state.mapLayerStyle,
                         unitSystem = state.unitSystem,
+                        previewLocation = state.previewLocation,
                         onAction = onAction,
                         onOpenSessionDetail = onNavigateToSessionDetail,
                     )
@@ -316,10 +322,21 @@ private fun LiveTrackingContentList(
     state: TrackingLiveContent,
     onAction: (TrackingAction) -> Unit,
     onRequestPermissions: () -> Unit,
+    onRequestPreciseLocation: () -> Unit,
+    onOpenLocationSettings: () -> Unit,
     onOpenAppSettings: () -> Unit,
 ) {
     val metrics = state.liveMetrics
     val isTrackingActive = metrics.status != TrackingStatus.IDLE
+    val hasGpsError = state.permissionStatus.hasLocationPermission &&
+        state.permissionStatus.isSystemLocationEnabled &&
+        state.gpsSignal.state == GpsSignalState.ERROR
+    val gpsStatusText = TrackingFormatters.formatGpsSignalPill(
+        signal = state.gpsSignal,
+        hasLocationPermission = state.permissionStatus.hasLocationPermission,
+        hasFineLocationPermission = state.permissionStatus.hasFineLocationPermission,
+        isSystemLocationEnabled = state.permissionStatus.isSystemLocationEnabled,
+    )
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -331,12 +348,22 @@ private fun LiveTrackingContentList(
         ),
         verticalArrangement = Arrangement.spacedBy(PulseSpacing.sm),
     ) {
-        if (!state.permissionStatus.allGranted) {
+        if (!state.permissionStatus.allGranted || hasGpsError) {
             item(key = "permission_banner", contentType = "permission_banner") {
                 PermissionStatusBanner(
                     permissionStatus = state.permissionStatus,
+                    gpsSignal = state.gpsSignal,
                     onRequestPermissions = onRequestPermissions,
+                    onRequestPreciseLocation = onRequestPreciseLocation,
+                    onOpenLocationSettings = onOpenLocationSettings,
                     onOpenSettings = onOpenAppSettings,
+                    onRetryGps = {
+                        if (isTrackingActive) {
+                            onAction(TrackingAction.RefreshLocationUpdates)
+                        } else {
+                            onAction(TrackingAction.RefreshLocation)
+                        }
+                    },
                 )
             }
         }
@@ -370,11 +397,9 @@ private fun LiveTrackingContentList(
                     "Live Route Map"
                 },
                 mapHeight = 200.dp,
-                emptyLabel = if (state.permissionStatus.hasLocationPermission) {
-                    "Waiting for GPS lock • Offline grid active"
-                } else {
-                    "Location off • Step-only tracking mode"
-                },
+                emptyLabel = gpsStatusText,
+                previewLocation = state.previewLocation,
+                gpsStatusLabel = gpsStatusText,
             )
         }
 
@@ -515,7 +540,7 @@ private fun LiveHeroHudCard(state: TrackingLiveContent) {
                 unit = "kcal",
                 accentColor = pulseColors.calories,
                 valueStyle = PulseTheme.metricTypography.metricDisplayMedium,
-                supportingText = metrics.gpsAccuracyMeters?.let { "GPS ±${it.toInt()}m" }
+                supportingText = metrics.gpsAccuracyMeters?.let { "GPS ±${TrackingFormatters.formatAccuracy(it)}" }
                     ?: state.selectedActivityType.displayName,
                 modifier = Modifier.weight(1f),
             )
@@ -529,6 +554,7 @@ private fun ExploreMapContent(
     exploreState: ExploreMapState,
     mapLayerStyle: MapLayerStyle,
     unitSystem: UnitSystem,
+    previewLocation: LocationPoint?,
     onAction: (TrackingAction) -> Unit,
     onOpenSessionDetail: (Long) -> Unit,
 ) {
@@ -625,6 +651,7 @@ private fun ExploreMapContent(
                     mapHeight = 256.dp,
                     emptyLabel = "No GPS routes recorded in ${exploreState.timeframe.label.lowercase()}",
                     showLayerSwitcher = true,
+                    previewLocation = if (exploreState.paths.isEmpty()) previewLocation else null,
                 )
 
                 Spacer(modifier = Modifier.height(PulseSpacing.xs))

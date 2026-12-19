@@ -57,6 +57,8 @@ import com.pulsetrack.core.designsystem.theme.PulseSpacing
 import com.pulsetrack.core.designsystem.theme.PulseTheme
 import com.pulsetrack.core.model.ActivityType
 import com.pulsetrack.core.model.TrackingStatus
+import com.pulsetrack.core.sensors.GpsSignalInfo
+import com.pulsetrack.core.sensors.GpsSignalState
 import com.pulsetrack.feature.tracking.model.PermissionStatus
 
 fun activityIcon(activityType: ActivityType): ImageVector = when (activityType) {
@@ -175,12 +177,22 @@ fun PermissionStatusBanner(
     onRequestPermissions: () -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
+    gpsSignal: GpsSignalInfo = GpsSignalInfo(),
+    onRequestPreciseLocation: () -> Unit = onRequestPermissions,
+    onOpenLocationSettings: () -> Unit = onOpenSettings,
+    onRetryGps: () -> Unit = {},
 ) {
-    if (permissionStatus.allGranted) return
+    val hasGpsError = permissionStatus.hasLocationPermission &&
+        permissionStatus.isSystemLocationEnabled &&
+        gpsSignal.state == GpsSignalState.ERROR
+    if (permissionStatus.allGranted && !hasGpsError) return
 
     val pulseColors = PulseTheme.colors
     val title = when {
         !permissionStatus.hasLocationPermission -> "GPS Location Permission Needed"
+        !permissionStatus.isSystemLocationEnabled -> "Location Is Turned Off"
+        !permissionStatus.hasFineLocationPermission -> "Approximate Location Only"
+        hasGpsError -> "GPS Provider Issue"
         !permissionStatus.hasActivityRecognitionPermission -> "Activity Sensor Permission Needed"
         else -> "Live Notification Permission Off"
     }
@@ -191,12 +203,42 @@ fun PermissionStatusBanner(
         !permissionStatus.hasLocationPermission ->
             "GPS route mapping is unavailable. Workout tracking will gracefully fall back to step-based distance."
 
+        !permissionStatus.isSystemLocationEnabled ->
+            "Location is turned off in system settings. Enable Location services to acquire GPS fixes."
+
+        !permissionStatus.hasFineLocationPermission ->
+            "Approximate location only — grant Precise location for accurate GPS routes."
+
+        hasGpsError ->
+            gpsSignal.errorMessage?.takeIf { it.isNotBlank() }
+                ?: "Location provider returned an error. Tap Retry to re-initialize GPS and network fallback."
+
         !permissionStatus.hasActivityRecognitionPermission ->
             "Hardware step cadence is unavailable. GPS tracking remains active without step counts."
 
         else ->
             "Allow notifications to view live pace and pause/lap controls from your lock screen."
     }
+
+    val buttonLabel = when {
+        !permissionStatus.hasLocationPermission -> if (permissionStatus.isPermanentlyDenied) "Open Settings" else "Grant Permissions"
+        !permissionStatus.isSystemLocationEnabled -> "Open Location Settings"
+        !permissionStatus.hasFineLocationPermission -> if (permissionStatus.isPermanentlyDenied) "Open Settings" else "Enable Precise"
+        hasGpsError -> "Retry GPS"
+        permissionStatus.isPermanentlyDenied -> "Open Settings"
+        else -> "Grant Permissions"
+    }
+    val onActionClick = when {
+        !permissionStatus.hasLocationPermission -> if (permissionStatus.isPermanentlyDenied) onOpenSettings else onRequestPermissions
+        !permissionStatus.isSystemLocationEnabled -> onOpenLocationSettings
+        !permissionStatus.hasFineLocationPermission -> if (permissionStatus.isPermanentlyDenied) onOpenSettings else onRequestPreciseLocation
+        hasGpsError -> onRetryGps
+        permissionStatus.isPermanentlyDenied -> onOpenSettings
+        else -> onRequestPermissions
+    }
+    val useOutlined = permissionStatus.isPermanentlyDenied &&
+        permissionStatus.isSystemLocationEnabled &&
+        !hasGpsError
 
     PulseCard(
         modifier = modifier,
@@ -237,23 +279,23 @@ fun PermissionStatusBanner(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.End,
         ) {
-            if (permissionStatus.isPermanentlyDenied) {
+            if (useOutlined) {
                 OutlinedButton(
-                    onClick = onOpenSettings,
+                    onClick = onActionClick,
                     modifier = Modifier.heightIn(min = 48.dp),
                 ) {
-                    Text(text = "Open Settings")
+                    Text(text = buttonLabel)
                 }
             } else {
                 Button(
-                    onClick = onRequestPermissions,
+                    onClick = onActionClick,
                     modifier = Modifier.heightIn(min = 48.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = pulseColors.utilityAmber,
                         contentColor = MaterialTheme.colorScheme.onPrimary,
                     ),
                 ) {
-                    Text(text = "Grant Permissions")
+                    Text(text = buttonLabel)
                 }
             }
         }

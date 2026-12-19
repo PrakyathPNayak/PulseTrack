@@ -20,6 +20,8 @@ import com.pulsetrack.core.model.TrackingSession
 import com.pulsetrack.core.model.TrackingStatus
 import com.pulsetrack.core.model.UiState
 import com.pulsetrack.core.model.UnitSystem
+import com.pulsetrack.core.sensors.GpsSignalInfo
+import com.pulsetrack.core.sensors.GpsSignalState
 import com.pulsetrack.core.sensors.SensorCapabilities
 import com.pulsetrack.feature.tracking.domain.LocationHistoryAnalyzer
 import com.pulsetrack.feature.tracking.domain.SplitAndReplayCalculator
@@ -277,6 +279,64 @@ class TrackingScreenshotTest {
             }
         }
         composeRule.onRoot().captureRoboImage(filePath = screenshotPath("tracking_save_sheet_oled_dark.png"))
+    }
+
+    @Test
+    fun captureTrackingLiveApproximateGpsOledDark() {
+        val sampleState = TrackingLiveContent(
+            selectedTab = TrackingTab.LIVE,
+            selectedActivityType = ActivityType.WALKING,
+            selectedSessionKind = SessionKind.ACTIVITY_SESSION,
+            liveMetrics = LiveTrackingMetrics(
+                status = TrackingStatus.ACTIVE,
+                elapsedActiveMs = 12_000L,
+                movingDurationMs = 12_000L,
+                gpsAccuracyMeters = 1_200f,
+                routePoints = persistentListOf(
+                    LocationPoint(
+                        id = 1L,
+                        sessionId = 0L,
+                        latitude = 12.9716,
+                        longitude = 77.5946,
+                        accuracyMeters = 1_200f,
+                        recordedAtEpochMs = 1_734_500_000_000L,
+                    ),
+                ),
+            ),
+            previewLocation = LocationPoint(
+                id = 0L,
+                sessionId = 0L,
+                latitude = 12.9716,
+                longitude = 77.5946,
+                accuracyMeters = 1_200f,
+                recordedAtEpochMs = 1_734_500_000_000L,
+            ),
+            gpsSignal = GpsSignalInfo(
+                state = GpsSignalState.APPROXIMATE_ONLY,
+                lastFixAccuracyMeters = 1_200f,
+                lastFixProvider = "Network",
+                lastFixEpochMs = 1_734_500_000_000L,
+            ),
+            permissionStatus = PermissionStatus(
+                hasLocationPermission = true,
+                hasFineLocationPermission = false,
+                isSystemLocationEnabled = true,
+            ),
+            mapLayerStyle = MapLayerStyle.DARK_ROADS,
+            historyState = UiState.Success(persistentListOf()),
+        )
+        composeRule.setContent {
+            PulseTrackTheme(darkTheme = true, oledDark = true) {
+                TrackingScreen(
+                    state = sampleState,
+                    onAction = {},
+                    onNavigateToSessionDetail = {},
+                    onRequestPermissions = {},
+                    onOpenAppSettings = {},
+                )
+            }
+        }
+        composeRule.onRoot().captureRoboImage(filePath = screenshotPath("tracking_live_approx_gps_oled_dark.png"))
     }
 
     private fun sampleRoutePoints(

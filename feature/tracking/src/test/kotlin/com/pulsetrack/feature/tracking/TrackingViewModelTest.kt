@@ -20,9 +20,12 @@ import com.pulsetrack.core.model.UnitSystem
 import com.pulsetrack.core.model.UserProfile
 import com.pulsetrack.core.sensors.Clock
 import com.pulsetrack.core.sensors.GpsSample
+import com.pulsetrack.core.sensors.GpsSignalInfo
+import com.pulsetrack.core.sensors.GpsSignalState
 import com.pulsetrack.core.sensors.SensorCapabilities
 import com.pulsetrack.core.sensors.SensorCapabilitiesProvider
 import com.pulsetrack.core.sensors.TrackingSessionManager
+import com.pulsetrack.feature.tracking.domain.TrackingFormatters
 import com.pulsetrack.feature.tracking.model.ExploreOverlayMode
 import com.pulsetrack.feature.tracking.model.ExplorePathColorMode
 import com.pulsetrack.feature.tracking.model.ExploreTimeframe
@@ -342,6 +345,113 @@ class TrackingViewModelTest {
 
         collectJob.cancel()
     }
+
+    @Test
+    fun previewLocationGpsSignalAndApproximateOnlyPermissionFlow() = runTest(testDispatcher) {
+        val collectJob = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect {}
+        }
+        advanceUntilIdle()
+
+        viewModel.onAction(
+            TrackingAction.UpdatePermissions(
+                PermissionStatus(
+                    hasLocationPermission = true,
+                    hasFineLocationPermission = false,
+                    isSystemLocationEnabled = true,
+                ),
+            ),
+        )
+        sessionManager.onPreviewLocation(
+            sample = GpsSample(latitude = 12.9716, longitude = 77.5946, accuracyMeters = 1200f),
+            provider = "Network",
+        )
+        advanceUntilIdle()
+
+        val approxState = viewModel.uiState.value
+        assertFalse(approxState.permissionStatus.allGranted)
+        assertFalse(approxState.permissionStatus.hasFineLocationPermission)
+        assertEquals(GpsSignalState.APPROXIMATE_ONLY, approxState.gpsSignal.state)
+        assertEquals(12.9716, approxState.previewLocation?.latitude ?: 0.0, 1e-5)
+        assertTrue(serviceController.recordedCalls.contains("refreshCurrentLocation"))
+
+        // Upgrade to fine location mid-session refreshes active service updates
+        sessionManager.startSession(ActivityType.RUNNING, autoTagActivity = false)
+        viewModel.onAction(
+            TrackingAction.UpdatePermissions(
+                PermissionStatus(
+                    hasLocationPermission = true,
+                    hasFineLocationPermission = true,
+                    isSystemLocationEnabled = true,
+                ),
+            ),
+        )
+        advanceUntilIdle()
+        assertTrue(serviceController.recordedCalls.contains("refreshLocationUpdates"))
+
+        collectJob.cancel()
+    }
+
+    @Test
+    fun gpsSignalPillFormatter_displaysHonestProviderAccuracyAndState() {
+        assertEquals(
+            "GPS locked • ±8m (Fused)",
+            TrackingFormatters.formatGpsSignalPill(
+                signal = GpsSignalInfo(
+                    state = GpsSignalState.LOCKED,
+                    lastFixAccuracyMeters = 8.2f,
+                    lastFixProvider = "Fused",
+                ),
+                hasLocationPermission = true,
+                hasFineLocationPermission = true,
+                isSystemLocationEnabled = true,
+            ),
+        )
+        assertEquals(
+            "Refining GPS • ±64m",
+            TrackingFormatters.formatGpsSignalPill(
+                signal = GpsSignalInfo(
+                    state = GpsSignalState.ACQUIRING_COARSE,
+                    lastFixAccuracyMeters = 64f,
+                    lastFixProvider = "Network",
+                ),
+                hasLocationPermission = true,
+                hasFineLocationPermission = true,
+                isSystemLocationEnabled = true,
+            ),
+        )
+        assertEquals(
+            "Approximate • ±1.2km",
+            TrackingFormatters.formatGpsSignalPill(
+                signal = GpsSignalInfo(
+                    state = GpsSignalState.APPROXIMATE_ONLY,
+                    lastFixAccuracyMeters = 1_200f,
+                    lastFixProvider = "Network",
+                ),
+                hasLocationPermission = true,
+                hasFineLocationPermission = false,
+                isSystemLocationEnabled = true,
+            ),
+        )
+        assertEquals(
+            "Acquiring GPS fix...",
+            TrackingFormatters.formatGpsSignalPill(
+                signal = GpsSignalInfo(state = GpsSignalState.SEARCHING),
+                hasLocationPermission = true,
+                hasFineLocationPermission = true,
+                isSystemLocationEnabled = true,
+            ),
+        )
+        assertEquals(
+            "Location services off",
+            TrackingFormatters.formatGpsSignalPill(
+                signal = GpsSignalInfo(state = GpsSignalState.DISABLED),
+                hasLocationPermission = true,
+                hasFineLocationPermission = true,
+                isSystemLocationEnabled = false,
+            ),
+        )
+    }
 }
 
 internal class TestClock(
@@ -386,6 +496,14 @@ internal class FakeTrackingServiceController : TrackingServiceController {
 
     override fun stop() {
         recordedCalls.add("stop")
+    }
+
+    override fun refreshCurrentLocation() {
+        recordedCalls.add("refreshCurrentLocation")
+    }
+
+    override fun refreshLocationUpdates() {
+        recordedCalls.add("refreshLocationUpdates")
     }
 }
 

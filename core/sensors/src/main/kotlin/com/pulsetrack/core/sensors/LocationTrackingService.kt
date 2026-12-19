@@ -14,20 +14,29 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import android.location.Location
+import android.location.LocationListener
+import android.location.LocationManager
 import android.os.Build
+import android.os.Bundle
 import android.os.Looper
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import androidx.core.location.LocationManagerCompat
 import androidx.lifecycle.LifecycleService
 import androidx.lifecycle.lifecycleScope
+import com.google.android.gms.location.CurrentLocationRequest
 import com.google.android.gms.location.FusedLocationProviderClient
+import com.google.android.gms.location.Granularity
+import com.google.android.gms.location.LocationAvailability
 import com.google.android.gms.location.LocationCallback
 import com.google.android.gms.location.LocationRequest
 import com.google.android.gms.location.LocationResult
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
+import com.google.android.gms.tasks.CancellationTokenSource
 import com.pulsetrack.core.model.ActivityType
 import com.pulsetrack.core.model.LiveTrackingMetrics
 import com.pulsetrack.core.model.SessionKind
@@ -52,34 +61,78 @@ class LocationTrackingService : LifecycleService(), SensorEventListener {
     lateinit var trackingSessionManager: TrackingSessionManager
 
     private lateinit var fusedLocationClient: FusedLocationProviderClient
+    private var locationManager: LocationManager? = null
     private var sensorManager: SensorManager? = null
     private var notificationManager: NotificationManager? = null
 
-    private var isLocationRegistered = false
+    private var isFusedRegistered = false
+    private var isFallbackRegistered = false
     private var isSensorsRegistered = false
     private var isForegroundActive = false
+    private var hasReceivedFixInSession = false
+    private var fusedFailedInSession = false
+    private var registeredWithFinePermission = false
+    private var activeSessionKind: SessionKind = SessionKind.ACTIVITY_SESSION
     private var tickerJob: Job? = null
+    private var fallbackWatchdogJob: Job? = null
+    private var currentLocationCancellation: CancellationTokenSource? = null
 
     private val locationCallback = object : LocationCallback() {
         override fun onLocationResult(result: LocationResult) {
+            if (result.locations.isNotEmpty()) {
+                hasReceivedFixInSession = true
+                fallbackWatchdogJob?.cancel()
+                fallbackWatchdogJob = null
+            }
             for (location in result.locations) {
-                trackingSessionManager.onGpsFix(
-                    GpsSample(
-                        latitude = location.latitude,
-                        longitude = location.longitude,
-                        altitudeMeters = if (location.hasAltitude()) location.altitude else null,
-                        accuracyMeters = if (location.hasAccuracy()) location.accuracy else 0f,
-                        speedMps = if (location.hasSpeed()) location.speed else null,
-                        timestampEpochMs = location.time.takeIf { it > 0L },
-                    ),
+                val providerLabel = LocationFallbackPolicy.formatProviderDisplayName(
+                    location.provider ?: LocationFallbackPolicy.PROVIDER_FUSED,
+                )
+                trackingSessionManager.onGpsFix(location.toGpsSample(providerLabel))
+                if (isFallbackRegistered && location.hasAccuracy() &&
+                    location.accuracy <= TrackingStateMachine.DEFAULT_MAX_GPS_ACCURACY_METERS
+                ) {
+                    unregisterFallbackLocationUpdates()
+                }
+            }
+        }
+
+        override fun onLocationAvailability(availability: LocationAvailability) {
+            if (!availability.isLocationAvailable && !hasReceivedFixInSession && isSystemLocationEnabled()) {
+                if (!isFallbackRegistered) {
+                    registerLocationManagerFallback(hasFineLocationPermission())
+                }
+            }
+        }
+    }
+
+    private val platformLocationListener = object : LocationListener {
+        override fun onLocationChanged(location: Location) {
+            hasReceivedFixInSession = true
+            val providerLabel = LocationFallbackPolicy.formatProviderDisplayName(location.provider)
+            trackingSessionManager.onGpsFix(location.toGpsSample(providerLabel))
+        }
+
+        override fun onProviderEnabled(provider: String) = Unit
+
+        override fun onProviderDisabled(provider: String) {
+            if (!isSystemLocationEnabled()) {
+                trackingSessionManager.setLocationContext(
+                    hasLocationPermission = hasLocationPermission(),
+                    hasFineLocationPermission = hasFineLocationPermission(),
+                    isSystemLocationEnabled = false,
                 )
             }
         }
+
+        @Deprecated("Deprecated in Java")
+        override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) = Unit
     }
 
     override fun onCreate() {
         super.onCreate()
         fusedLocationClient = LocationServices.getFusedLocationProviderClient(this)
+        locationManager = getSystemService(Context.LOCATION_SERVICE) as? LocationManager
         sensorManager = getSystemService(Context.SENSOR_SERVICE) as? SensorManager
         notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
         ensureNotificationChannel()
@@ -120,6 +173,28 @@ class LocationTrackingService : LifecycleService(), SensorEventListener {
                 handleFinishForReview()
             }
 
+            ACTION_REFRESH_LOCATION -> {
+                val status = trackingSessionManager.liveMetrics.value.status
+                if (status == TrackingStatus.ACTIVE || status == TrackingStatus.PAUSED) {
+                    val hasFine = hasFineLocationPermission()
+                    if (!isForegroundActive) {
+                        promoteToForegroundSafely(trackingSessionManager.liveMetrics.value)
+                    }
+                    if (!isFusedRegistered && !isFallbackRegistered) {
+                        registerLocationUpdatesIfPermitted(activeSessionKind)
+                    } else if (hasFine && !registeredWithFinePermission) {
+                        unregisterLocationUpdates()
+                        registerLocationUpdatesIfPermitted(activeSessionKind)
+                    } else if (!hasReceivedFixInSession) {
+                        warmStartLocation(hasFine, activeSessionKind)
+                    }
+                    if (!isSensorsRegistered) {
+                        registerHardwareSensors()
+                    }
+                    updateNotification(trackingSessionManager.liveMetrics.value)
+                }
+            }
+
             ACTION_STOP -> {
                 handleStop()
             }
@@ -134,10 +209,26 @@ class LocationTrackingService : LifecycleService(), SensorEventListener {
     ) {
         val currentStatus = trackingSessionManager.liveMetrics.value.status
         if (currentStatus == TrackingStatus.ACTIVE || currentStatus == TrackingStatus.PAUSED) {
+            val hasFine = hasFineLocationPermission()
+            if (!isForegroundActive) {
+                promoteToForegroundSafely(trackingSessionManager.liveMetrics.value)
+            }
+            if (!isFusedRegistered && !isFallbackRegistered) {
+                registerLocationUpdatesIfPermitted(activeSessionKind)
+            } else if (hasFine && !registeredWithFinePermission) {
+                unregisterLocationUpdates()
+                registerLocationUpdatesIfPermitted(activeSessionKind)
+            }
+            if (!isSensorsRegistered) {
+                registerHardwareSensors()
+            }
             updateNotification(trackingSessionManager.liveMetrics.value)
             return
         }
 
+        activeSessionKind = sessionKind
+        hasReceivedFixInSession = false
+        fusedFailedInSession = false
         promoteToForegroundSafely(trackingSessionManager.liveMetrics.value)
 
         lifecycleScope.launch {
@@ -248,40 +339,255 @@ class LocationTrackingService : LifecycleService(), SensorEventListener {
     private fun registerLocationUpdatesIfPermitted(
         sessionKind: SessionKind = SessionKind.ACTIVITY_SESSION,
     ) {
-        if (isLocationRegistered || !hasLocationPermission()) return
+        val hasFine = hasFineLocationPermission()
+        val hasLocation = hasLocationPermission()
+        val locationEnabled = isSystemLocationEnabled()
+        trackingSessionManager.setLocationContext(
+            hasLocationPermission = hasLocation,
+            hasFineLocationPermission = hasFine,
+            isSystemLocationEnabled = locationEnabled,
+        )
 
-        val isPassiveHistory = sessionKind == SessionKind.LOCATION_HISTORY
-        val priority = if (isPassiveHistory) {
-            Priority.PRIORITY_BALANCED_POWER_ACCURACY
-        } else {
-            Priority.PRIORITY_HIGH_ACCURACY
+        if (!hasLocation) return
+        if (!locationEnabled) {
+            Log.w(TAG, "System location toggle is off; waiting for user to enable Location services")
+            return
         }
-        val intervalMs = if (isPassiveHistory) HISTORY_LOCATION_INTERVAL_MS else LOCATION_INTERVAL_MS
-        val minIntervalMs = if (isPassiveHistory) HISTORY_LOCATION_MIN_INTERVAL_MS else LOCATION_MIN_INTERVAL_MS
-        val minDistanceMeters = if (isPassiveHistory) HISTORY_LOCATION_MIN_DISTANCE_METERS else LOCATION_MIN_DISTANCE_METERS
+        if (isFusedRegistered) return
 
-        val request = LocationRequest.Builder(priority, intervalMs)
-            .setMinUpdateIntervalMillis(minIntervalMs)
-            .setMinUpdateDistanceMeters(minDistanceMeters)
+        activeSessionKind = sessionKind
+        registeredWithFinePermission = hasFine
+        fusedFailedInSession = false
+
+        val config = LocationFallbackPolicy.resolveLocationRequestConfig(
+            sessionKind = sessionKind,
+            hasFineLocationPermission = hasFine,
+        )
+        val request = LocationRequest.Builder(config.priority, config.intervalMs)
+            .setMinUpdateIntervalMillis(config.minUpdateIntervalMs)
+            .setMinUpdateDistanceMeters(config.minUpdateDistanceMeters)
+            .setGranularity(Granularity.GRANULARITY_PERMISSION_LEVEL)
+            .setWaitForAccurateLocation(config.waitForAccurateLocation)
+            .setMaxUpdateDelayMillis(config.maxUpdateDelayMillis)
             .build()
 
+        val registrationStartMs = System.currentTimeMillis()
         try {
+            isFusedRegistered = true
             fusedLocationClient.requestLocationUpdates(
                 request,
                 locationCallback,
                 Looper.getMainLooper(),
-            )
-            isLocationRegistered = true
+            ).addOnSuccessListener {
+                Log.d(TAG, "FLP location updates registered (fine=$hasFine, kind=$sessionKind)")
+            }.addOnFailureListener { error ->
+                Log.w(TAG, "FLP requestLocationUpdates failed asynchronously: ${error.message}", error)
+                isFusedRegistered = false
+                fusedFailedInSession = true
+                if (!hasReceivedFixInSession) {
+                    trackingSessionManager.updateGpsSignal(
+                        GpsSignalInfo(
+                            state = GpsSignalState.ERROR,
+                            errorMessage = error.message ?: "Play Services location unavailable; switching to GPS fallback",
+                        ),
+                    )
+                }
+                registerLocationManagerFallback(hasFine)
+            }
         } catch (se: SecurityException) {
             Log.w(TAG, "Location updates denied; degrading to step/sensor tracking", se)
-            isLocationRegistered = false
+            isFusedRegistered = false
+            return
+        } catch (e: Exception) {
+            Log.w(TAG, "FLP requestLocationUpdates threw; falling back to LocationManager", e)
+            isFusedRegistered = false
+            fusedFailedInSession = true
+            registerLocationManagerFallback(hasFine)
+        }
+
+        // Immediate warm-start via cached lastLocation + fresh getCurrentLocation.
+        warmStartLocation(hasFine, sessionKind)
+
+        // Watchdog fallback: if Play Services produces zero fixes within 4s while system
+        // Location is enabled, automatically attach platform LocationManager listeners.
+        fallbackWatchdogJob?.cancel()
+        fallbackWatchdogJob = lifecycleScope.launch {
+            delay(LocationFallbackPolicy.DEFAULT_FALLBACK_TIMEOUT_MS)
+            val shouldFallback = LocationFallbackPolicy.shouldTriggerFallback(
+                isFusedRegistered = isFusedRegistered,
+                hasReceivedFix = hasReceivedFixInSession,
+                elapsedSinceRegistrationMs = System.currentTimeMillis() - registrationStartMs,
+                fusedFailed = fusedFailedInSession,
+                isSystemLocationEnabled = isSystemLocationEnabled(),
+            )
+            if (shouldFallback && !isFallbackRegistered) {
+                Log.i(TAG, "No FLP fix after ${LocationFallbackPolicy.DEFAULT_FALLBACK_TIMEOUT_MS}ms; activating LocationManager fallback")
+                registerLocationManagerFallback(hasFine)
+            }
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun warmStartLocation(
+        hasFine: Boolean,
+        sessionKind: SessionKind,
+    ) {
+        if (!hasLocationPermission() || !isSystemLocationEnabled()) return
+
+        runCatching {
+            fusedLocationClient.lastLocation
+                .addOnSuccessListener { location ->
+                    if (location != null) {
+                        trackingSessionManager.onPreviewLocation(
+                            sample = location.toGpsSample("Fused (cached)"),
+                            provider = "Fused (cached)",
+                        )
+                        val ageMs = System.currentTimeMillis() - location.time
+                        if (LocationFallbackPolicy.shouldFeedCachedFixIntoActiveSession(ageMs)) {
+                            hasReceivedFixInSession = true
+                            trackingSessionManager.onGpsFix(location.toGpsSample("Fused (cached)"))
+                        }
+                    }
+                }
+                .addOnFailureListener { error ->
+                    Log.w(TAG, "FLP lastLocation failed during warm-start: ${error.message}")
+                }
+        }
+
+        currentLocationCancellation?.cancel()
+        val tokenSource = CancellationTokenSource()
+        currentLocationCancellation = tokenSource
+
+        val priority = if (hasFine && sessionKind != SessionKind.LOCATION_HISTORY) {
+            Priority.PRIORITY_HIGH_ACCURACY
+        } else {
+            Priority.PRIORITY_BALANCED_POWER_ACCURACY
+        }
+        val currentRequest = CurrentLocationRequest.Builder()
+            .setPriority(priority)
+            .setGranularity(Granularity.GRANULARITY_PERMISSION_LEVEL)
+            .setMaxUpdateAgeMillis(WARM_START_MAX_AGE_MS)
+            .setDurationMillis(WARM_START_DURATION_MS)
+            .build()
+
+        runCatching {
+            fusedLocationClient.getCurrentLocation(currentRequest, tokenSource.token)
+                .addOnSuccessListener { location ->
+                    if (location != null) {
+                        hasReceivedFixInSession = true
+                        fallbackWatchdogJob?.cancel()
+                        fallbackWatchdogJob = null
+                        val label = LocationFallbackPolicy.formatProviderDisplayName(
+                            location.provider ?: LocationFallbackPolicy.PROVIDER_FUSED,
+                        )
+                        trackingSessionManager.onGpsFix(location.toGpsSample(label))
+                    } else if (!hasReceivedFixInSession && isSystemLocationEnabled()) {
+                        registerLocationManagerFallback(hasFine)
+                    }
+                }
+                .addOnFailureListener { error ->
+                    Log.w(TAG, "FLP getCurrentLocation failed during warm-start: ${error.message}")
+                    if (!hasReceivedFixInSession && isSystemLocationEnabled()) {
+                        registerLocationManagerFallback(hasFine)
+                    }
+                }
+        }.onFailure { error ->
+            Log.w(TAG, "FLP getCurrentLocation threw during warm-start: ${error.message}")
+            if (!hasReceivedFixInSession && isSystemLocationEnabled()) {
+                registerLocationManagerFallback(hasFine)
+            }
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun registerLocationManagerFallback(hasFine: Boolean) {
+        if (isFallbackRegistered || !hasLocationPermission() || !isSystemLocationEnabled()) return
+        val lm = locationManager ?: return
+
+        val available = runCatching { lm.allProviders }.getOrDefault(emptyList())
+        val enabled = runCatching { lm.getProviders(true) }.getOrDefault(emptyList())
+        val providers = LocationFallbackPolicy.resolveFallbackProviders(
+            availableProviders = available,
+            enabledProviders = enabled,
+            sdkInt = Build.VERSION.SDK_INT,
+        ).filter { hasFine || it != LocationFallbackPolicy.PROVIDER_GPS }
+
+        if (providers.isEmpty()) {
+            if (!hasReceivedFixInSession) {
+                trackingSessionManager.updateGpsSignal(
+                    GpsSignalInfo(
+                        state = GpsSignalState.ERROR,
+                        errorMessage = "No enabled GPS or Network location providers",
+                    ),
+                )
+            }
+            return
+        }
+
+        // Seed from platform last known location immediately while waiting for live callbacks.
+        val bestLastKnown = providers.mapNotNull { provider ->
+            runCatching { lm.getLastKnownLocation(provider) }.getOrNull()
+        }.minByOrNull { it.accuracy }
+        if (bestLastKnown != null) {
+            val label = "${LocationFallbackPolicy.formatProviderDisplayName(bestLastKnown.provider)} (cached)"
+            trackingSessionManager.onPreviewLocation(
+                sample = bestLastKnown.toGpsSample(label),
+                provider = label,
+            )
+            val ageMs = System.currentTimeMillis() - bestLastKnown.time
+            if (LocationFallbackPolicy.shouldFeedCachedFixIntoActiveSession(ageMs)) {
+                hasReceivedFixInSession = true
+                trackingSessionManager.onGpsFix(bestLastKnown.toGpsSample(label))
+            }
+        }
+
+        var registeredAny = false
+        for (provider in providers) {
+            try {
+                lm.requestLocationUpdates(
+                    provider,
+                    LocationFallbackPolicy.ACTIVE_MIN_INTERVAL_MS,
+                    0f,
+                    platformLocationListener,
+                    Looper.getMainLooper(),
+                )
+                registeredAny = true
+            } catch (se: SecurityException) {
+                Log.w(TAG, "LocationManager fallback denied for provider=$provider", se)
+            } catch (iae: IllegalArgumentException) {
+                Log.w(TAG, "LocationManager fallback provider unavailable: $provider", iae)
+            }
+        }
+
+        isFallbackRegistered = registeredAny
+        if (!registeredAny && !hasReceivedFixInSession) {
+            trackingSessionManager.updateGpsSignal(
+                GpsSignalInfo(
+                    state = GpsSignalState.ERROR,
+                    errorMessage = "Unable to start GPS or Network location fallback",
+                ),
+            )
         }
     }
 
     private fun unregisterLocationUpdates() {
-        if (!isLocationRegistered) return
-        runCatching { fusedLocationClient.removeLocationUpdates(locationCallback) }
-        isLocationRegistered = false
+        fallbackWatchdogJob?.cancel()
+        fallbackWatchdogJob = null
+        currentLocationCancellation?.cancel()
+        currentLocationCancellation = null
+        if (isFusedRegistered) {
+            runCatching { fusedLocationClient.removeLocationUpdates(locationCallback) }
+            isFusedRegistered = false
+        }
+        unregisterFallbackLocationUpdates()
+        hasReceivedFixInSession = false
+        fusedFailedInSession = false
+    }
+
+    private fun unregisterFallbackLocationUpdates() {
+        if (!isFallbackRegistered) return
+        runCatching { locationManager?.removeUpdates(platformLocationListener) }
+        isFallbackRegistered = false
     }
 
     private fun registerHardwareSensors() {
@@ -336,17 +642,35 @@ class LocationTrackingService : LifecycleService(), SensorEventListener {
         super.onDestroy()
     }
 
-    private fun hasLocationPermission(): Boolean {
-        val fine = ContextCompat.checkSelfPermission(
+    private fun hasFineLocationPermission(): Boolean =
+        ContextCompat.checkSelfPermission(
             this,
             Manifest.permission.ACCESS_FINE_LOCATION,
         ) == PackageManager.PERMISSION_GRANTED
+
+    private fun hasLocationPermission(): Boolean {
+        val fine = hasFineLocationPermission()
         val coarse = ContextCompat.checkSelfPermission(
             this,
             Manifest.permission.ACCESS_COARSE_LOCATION,
         ) == PackageManager.PERMISSION_GRANTED
         return fine || coarse
     }
+
+    private fun isSystemLocationEnabled(): Boolean {
+        val lm = locationManager ?: return false
+        return runCatching { LocationManagerCompat.isLocationEnabled(lm) }.getOrDefault(false)
+    }
+
+    private fun Location.toGpsSample(providerLabel: String): GpsSample = GpsSample(
+        latitude = latitude,
+        longitude = longitude,
+        altitudeMeters = if (hasAltitude()) altitude else null,
+        accuracyMeters = if (hasAccuracy()) accuracy else 0f,
+        speedMps = if (hasSpeed()) speed else null,
+        timestampEpochMs = time.takeIf { it > 0L },
+        provider = providerLabel,
+    )
 
     private fun hasActivityRecognitionPermission(): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return true
@@ -466,19 +790,16 @@ class LocationTrackingService : LifecycleService(), SensorEventListener {
         const val ACTION_RESUME = "com.pulsetrack.core.sensors.action.TRACKING_RESUME"
         const val ACTION_LAP = "com.pulsetrack.core.sensors.action.TRACKING_LAP"
         const val ACTION_FINISH_FOR_REVIEW = "com.pulsetrack.core.sensors.action.TRACKING_FINISH_FOR_REVIEW"
+        const val ACTION_REFRESH_LOCATION = "com.pulsetrack.core.sensors.action.TRACKING_REFRESH_LOCATION"
         const val ACTION_STOP = "com.pulsetrack.core.sensors.action.TRACKING_STOP"
 
         const val EXTRA_ACTIVITY_TYPE = "extra_activity_type"
         const val EXTRA_AUTO_TAG = "extra_auto_tag"
         const val EXTRA_SESSION_KIND = "extra_session_kind"
 
-        private const val LOCATION_INTERVAL_MS = 2_000L
-        private const val LOCATION_MIN_INTERVAL_MS = 1_000L
-        private const val LOCATION_MIN_DISTANCE_METERS = 2f
-        private const val HISTORY_LOCATION_INTERVAL_MS = 10_000L
-        private const val HISTORY_LOCATION_MIN_INTERVAL_MS = 5_000L
-        private const val HISTORY_LOCATION_MIN_DISTANCE_METERS = 10f
         private const val TICK_INTERVAL_MS = 1_000L
+        private const val WARM_START_MAX_AGE_MS = 15_000L
+        private const val WARM_START_DURATION_MS = 8_000L
 
         private const val REQ_CONTENT = 100
         private const val REQ_TOGGLE = 101
@@ -508,6 +829,9 @@ class LocationTrackingService : LifecycleService(), SensorEventListener {
 
         fun createFinishForReviewIntent(context: Context): Intent =
             Intent(context, LocationTrackingService::class.java).apply { action = ACTION_FINISH_FOR_REVIEW }
+
+        fun createRefreshLocationIntent(context: Context): Intent =
+            Intent(context, LocationTrackingService::class.java).apply { action = ACTION_REFRESH_LOCATION }
 
         fun createStopIntent(context: Context): Intent =
             Intent(context, LocationTrackingService::class.java).apply { action = ACTION_STOP }

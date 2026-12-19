@@ -1,7 +1,11 @@
 package com.pulsetrack.feature.tracking.ui.components
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas as AndroidCanvas
 import android.graphics.Color as AndroidColor
+import android.graphics.Paint
+import android.graphics.drawable.BitmapDrawable
 import android.os.Build
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -133,13 +137,46 @@ private fun isRobolectricEnvironment(): Boolean =
 private fun ensureOsmConfigured(context: Context) {
     runCatching {
         val config = Configuration.getInstance()
-        config.userAgentValue = context.packageName.ifBlank { "com.pulsetrack.app" }
+        val pkg = context.packageName.ifBlank { "com.pulsetrack.app" }
+        config.userAgentValue = "PulseTrack/1.0.1 ($pkg)"
         val basePath = File(context.cacheDir, "osmdroid")
         val tileCache = File(basePath, "tiles")
         if (!tileCache.exists()) tileCache.mkdirs()
         config.osmdroidBasePath = basePath
         config.osmdroidTileCache = tileCache
     }
+}
+
+private fun createLivePositionDrawable(context: Context): BitmapDrawable {
+    val density = context.resources.displayMetrics.density.coerceAtLeast(1f)
+    val sizePx = (24f * density).toInt().coerceAtLeast(24)
+    val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+    val canvas = AndroidCanvas(bitmap)
+    val cx = sizePx / 2f
+    val cy = sizePx / 2f
+    val haloPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = PulsePalette.HydrationCyan.copy(alpha = 0.28f).toArgb()
+        style = Paint.Style.FILL
+    }
+    val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = AndroidColor.WHITE
+        style = Paint.Style.FILL
+    }
+    val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = PulsePalette.HydrationCyan.toArgb()
+        style = Paint.Style.FILL
+    }
+    canvas.drawCircle(cx, cy, sizePx * 0.48f, haloPaint)
+    canvas.drawCircle(cx, cy, sizePx * 0.31f, ringPaint)
+    canvas.drawCircle(cx, cy, sizePx * 0.22f, dotPaint)
+    return BitmapDrawable(context.resources, bitmap)
+}
+
+private fun zoomForAccuracy(accuracyMeters: Float): Double = when {
+    accuracyMeters > 1000f -> 12.5
+    accuracyMeters > 500f -> 13.5
+    accuracyMeters > 150f -> 15.0
+    else -> 16.0
 }
 
 private fun tileSourceFor(style: MapLayerStyle): ITileSource = when (style) {
@@ -188,6 +225,8 @@ fun PulseTrackMapView(
     mapHeight: Dp = 224.dp,
     emptyLabel: String = "Waiting for GPS lock • Offline grid ready",
     showLayerSwitcher: Boolean = true,
+    previewLocation: LocationPoint? = null,
+    gpsStatusLabel: String? = null,
 ) {
     val pulseColors = PulseTheme.colors
     val isDark = pulseColors.isOledDark || MaterialTheme.colorScheme.background.red < 0.2f
@@ -203,6 +242,13 @@ fun PulseTrackMapView(
             multiPaths.flatMap { it.points }
         } else {
             routePoints
+        }
+    }
+    val focusPoint = remember(routePoints, multiPaths, previewLocation) {
+        when {
+            routePoints.size == 1 -> routePoints.first()
+            routePoints.isEmpty() && multiPaths.isEmpty() && previewLocation != null -> previewLocation
+            else -> null
         }
     }
 
@@ -236,6 +282,7 @@ fun PulseTrackMapView(
                     heatmapCells = heatmapCells,
                     showHeatmap = showHeatmap,
                     exploreColorMode = exploreColorMode,
+                    focusPoint = focusPoint,
                     modifier = Modifier.fillMaxSize(),
                 )
             } else {
@@ -251,6 +298,7 @@ fun PulseTrackMapView(
                     exploreColorMode = exploreColorMode,
                     onPathClick = onPathClick,
                     recenterSignal = recenterSignal,
+                    focusPoint = focusPoint,
                     modifier = Modifier.fillMaxSize(),
                 )
             }
@@ -355,7 +403,7 @@ fun PulseTrackMapView(
             }
 
             // Bottom-right recenter button (>= 48dp touch target).
-            if (allPoints.size >= 2) {
+            if (allPoints.size >= 2 || focusPoint != null) {
                 SmallFloatingActionButton(
                     onClick = { recenterSignal += 1 },
                     modifier = Modifier
@@ -368,13 +416,23 @@ fun PulseTrackMapView(
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.MyLocation,
-                        contentDescription = "Recenter map on route",
+                        contentDescription = "Recenter map on location",
                         modifier = Modifier.size(20.dp),
                     )
                 }
             }
 
-            if (allPoints.size < 2 && heatmapCells.isEmpty()) {
+            val statusPillText = when {
+                focusPoint != null && !gpsStatusLabel.isNullOrBlank() -> gpsStatusLabel
+                focusPoint != null && allPoints.size == 1 ->
+                    "GPS locked • ±${TrackingFormatters.formatAccuracy(focusPoint.accuracyMeters)}"
+                allPoints.isEmpty() && heatmapCells.isEmpty() -> emptyLabel
+                allPoints.size == 1 && !gpsStatusLabel.isNullOrBlank() -> gpsStatusLabel
+                allPoints.size < 2 && heatmapCells.isEmpty() && previewLocation == null -> emptyLabel
+                else -> null
+            }
+
+            if (statusPillText != null) {
                 Surface(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
@@ -391,11 +449,11 @@ fun PulseTrackMapView(
                         Icon(
                             imageVector = Icons.Outlined.MyLocation,
                             contentDescription = null,
-                            tint = pulseColors.elevation,
+                            tint = if (focusPoint != null) pulseColors.hydration else pulseColors.elevation,
                             modifier = Modifier.size(14.dp),
                         )
                         Text(
-                            text = emptyLabel,
+                            text = statusPillText,
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
@@ -495,6 +553,8 @@ fun PulseTrackMapCard(
     replayMarker: ReplayMarkerState? = null,
     mapHeight: Dp = 216.dp,
     emptyLabel: String = "Waiting for GPS lock • Offline grid ready",
+    previewLocation: LocationPoint? = null,
+    gpsStatusLabel: String? = null,
 ) {
     val pulseColors = PulseTheme.colors
     val spanMeters = remember(routePoints) { computeSpanMeters(routePoints) }
@@ -513,11 +573,17 @@ fun PulseTrackMapCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                val subtitle = if (routePoints.size >= 2) {
-                    val scaleLabel = TrackingFormatters.formatCompactDistance(spanMeters, unitSystem)
-                    "${routePoints.size} pts • Span $scaleLabel"
-                } else {
-                    "OSMDroid + Offline Grid"
+                val subtitle = when {
+                    routePoints.size >= 2 -> {
+                        val scaleLabel = TrackingFormatters.formatCompactDistance(spanMeters, unitSystem)
+                        "${routePoints.size} pts • Span $scaleLabel"
+                    }
+                    !gpsStatusLabel.isNullOrBlank() -> gpsStatusLabel
+                    routePoints.size == 1 ->
+                        "Live fix • ±${TrackingFormatters.formatAccuracy(routePoints.first().accuracyMeters)}"
+                    previewLocation != null ->
+                        "Current location • ±${TrackingFormatters.formatAccuracy(previewLocation.accuracyMeters)}"
+                    else -> "OSMDroid + Offline Grid"
                 }
                 Text(
                     text = subtitle,
@@ -541,6 +607,8 @@ fun PulseTrackMapCard(
             mapHeight = mapHeight,
             emptyLabel = emptyLabel,
             showLayerSwitcher = true,
+            previewLocation = previewLocation,
+            gpsStatusLabel = gpsStatusLabel,
         )
 
         Spacer(modifier = Modifier.height(PulseSpacing.xs))
@@ -757,10 +825,12 @@ private fun OsmAndroidMapContent(
     exploreColorMode: ExplorePathColorMode,
     onPathClick: ((Long) -> Unit)?,
     recenterSignal: Int,
+    focusPoint: LocationPoint?,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val liveMarkerDrawable = remember(context) { createLivePositionDrawable(context) }
 
     val mapView = remember(context) {
         ensureOsmConfigured(context)
@@ -770,8 +840,18 @@ private fun OsmAndroidMapContent(
             isTilesScaledToDpi = true
             minZoomLevel = 3.0
             maxZoomLevel = 20.0
-            controller.setZoom(14.5)
-            controller.setCenter(GeoPoint(37.7749, -122.4194))
+            if (focusPoint != null) {
+                controller.setZoom(zoomForAccuracy(focusPoint.accuracyMeters))
+                controller.setCenter(GeoPoint(focusPoint.latitude, focusPoint.longitude))
+            } else {
+                controller.setZoom(14.5)
+                controller.setCenter(GeoPoint(37.7749, -122.4194))
+            }
+            post {
+                if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                    onResume()
+                }
+            }
         }
     }
 
@@ -889,6 +969,27 @@ private fun OsmAndroidMapContent(
                 )
             }
 
+            if (focusPoint != null && allGeoPoints.isEmpty()) {
+                val liveGeoPoint = GeoPoint(focusPoint.latitude, focusPoint.longitude)
+                val accuracyRadiusMeters = focusPoint.accuracyMeters.toDouble().coerceIn(6.0, 2_500.0)
+                val accuracyCircle = Polygon(view).apply {
+                    points = Polygon.pointsAsCircle(liveGeoPoint, accuracyRadiusMeters)
+                    fillPaint.color = PulsePalette.HydrationCyan.copy(alpha = 0.16f).toArgb()
+                    outlinePaint.color = PulsePalette.HydrationCyan.copy(alpha = 0.55f).toArgb()
+                    outlinePaint.strokeWidth = 2.5f
+                }
+                view.overlays.add(accuracyCircle)
+
+                view.overlays.add(
+                    Marker(view).apply {
+                        position = liveGeoPoint
+                        icon = liveMarkerDrawable
+                        setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_CENTER)
+                        title = "Current location (±${TrackingFormatters.formatAccuracy(focusPoint.accuracyMeters)})"
+                    },
+                )
+            }
+
             if (replayMarker != null) {
                 view.overlays.add(
                     Marker(view).apply {
@@ -899,18 +1000,35 @@ private fun OsmAndroidMapContent(
                 )
             }
 
-            val lastRecenterTag = view.tag as? Int ?: -1
-            if (allGeoPoints.size >= 2 && lastRecenterTag != recenterSignal) {
-                view.tag = recenterSignal
-                val bounds = BoundingBox.fromGeoPointsSafe(allGeoPoints)
-                view.post {
-                    runCatching { view.zoomToBoundingBox(bounds.increaseByScale(1.22f), true, 48) }
+            val lastCameraTag = view.tag as? String
+            if (allGeoPoints.size >= 2) {
+                val targetTag = "bounds:$recenterSignal"
+                if (lastCameraTag != targetTag) {
+                    val animate = lastCameraTag != null && lastCameraTag.startsWith("bounds:")
+                    view.tag = targetTag
+                    val bounds = BoundingBox.fromGeoPointsSafe(allGeoPoints)
+                    view.post {
+                        runCatching { view.zoomToBoundingBox(bounds.increaseByScale(1.22f), animate, 48) }
+                    }
                 }
-            } else if (allGeoPoints.size >= 2 && lastRecenterTag == -1) {
-                view.tag = recenterSignal
-                val bounds = BoundingBox.fromGeoPointsSafe(allGeoPoints)
-                view.post {
-                    runCatching { view.zoomToBoundingBox(bounds.increaseByScale(1.22f), false, 48) }
+            } else if (focusPoint != null) {
+                val targetTag = "focus:$recenterSignal"
+                val shouldSnap = lastCameraTag == null || !lastCameraTag.startsWith("focus:") || lastCameraTag != targetTag
+                if (shouldSnap) {
+                    val animate = lastCameraTag != null
+                    view.tag = targetTag
+                    val targetGeo = GeoPoint(focusPoint.latitude, focusPoint.longitude)
+                    val targetZoom = zoomForAccuracy(focusPoint.accuracyMeters)
+                    view.post {
+                        runCatching {
+                            if (animate) {
+                                view.controller.animateTo(targetGeo, targetZoom, 350L)
+                            } else {
+                                view.controller.setZoom(targetZoom)
+                                view.controller.setCenter(targetGeo)
+                            }
+                        }
+                    }
                 }
             }
 
@@ -993,6 +1111,7 @@ private fun OfflineVectorMapCanvas(
     heatmapCells: ImmutableList<HeatmapCell>,
     showHeatmap: Boolean,
     exploreColorMode: ExplorePathColorMode,
+    focusPoint: LocationPoint?,
     modifier: Modifier = Modifier,
 ) {
     val bgColor = mapSurfaceColor(mapLayerStyle, isDark)
@@ -1032,23 +1151,47 @@ private fun OfflineVectorMapCanvas(
         val activeProjector = projector
         if (activeProjector == null) {
             val center = Offset(size.width / 2f, size.height / 2f)
-            drawCircle(
-                color = PulsePalette.ElevationEmerald.copy(alpha = 0.22f),
-                radius = 36.dp.toPx(),
-                center = center,
-                style = Stroke(width = 1.5.dp.toPx()),
-            )
-            drawCircle(
-                color = PulsePalette.ElevationEmerald.copy(alpha = 0.42f),
-                radius = 18.dp.toPx(),
-                center = center,
-                style = Stroke(width = 1.5.dp.toPx()),
-            )
-            drawCircle(
-                color = PulsePalette.ElevationEmerald,
-                radius = 4.5.dp.toPx(),
-                center = center,
-            )
+            if (focusPoint != null) {
+                drawCircle(
+                    color = PulsePalette.HydrationCyan.copy(alpha = 0.16f),
+                    radius = 40.dp.toPx(),
+                    center = center,
+                )
+                drawCircle(
+                    color = PulsePalette.HydrationCyan.copy(alpha = 0.55f),
+                    radius = 40.dp.toPx(),
+                    center = center,
+                    style = Stroke(width = 1.5.dp.toPx()),
+                )
+                drawCircle(
+                    color = Color.White,
+                    radius = 8.dp.toPx(),
+                    center = center,
+                )
+                drawCircle(
+                    color = PulsePalette.HydrationCyan,
+                    radius = 5.5.dp.toPx(),
+                    center = center,
+                )
+            } else {
+                drawCircle(
+                    color = PulsePalette.ElevationEmerald.copy(alpha = 0.22f),
+                    radius = 36.dp.toPx(),
+                    center = center,
+                    style = Stroke(width = 1.5.dp.toPx()),
+                )
+                drawCircle(
+                    color = PulsePalette.ElevationEmerald.copy(alpha = 0.42f),
+                    radius = 18.dp.toPx(),
+                    center = center,
+                    style = Stroke(width = 1.5.dp.toPx()),
+                )
+                drawCircle(
+                    color = PulsePalette.ElevationEmerald,
+                    radius = 4.5.dp.toPx(),
+                    center = center,
+                )
+            }
             return@Canvas
         }
 

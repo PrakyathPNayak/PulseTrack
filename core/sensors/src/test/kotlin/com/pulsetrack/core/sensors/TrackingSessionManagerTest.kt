@@ -241,6 +241,50 @@ class TrackingSessionManagerTest {
             TrackingSessionManager.suggestSessionTitle(ActivityType.WALKING, SessionKind.LOCATION_HISTORY, evening, ZoneOffset.UTC),
         )
     }
+
+    @Test
+    fun previewLocationAndGpsSignal_handlesCoarseLockAndApproximateOnlyTransitions() = runTest {
+        manager.setLocationContext(
+            hasLocationPermission = true,
+            hasFineLocationPermission = true,
+            isSystemLocationEnabled = true,
+        )
+        assertEquals(GpsSignalState.SEARCHING, manager.gpsSignal.value.state)
+
+        // Coarse preview fix (1500m) seeds map marker immediately
+        manager.onPreviewLocation(
+            sample = GpsSample(latitude = 12.9716, longitude = 77.5946, accuracyMeters = 1500f),
+            provider = "Network",
+        )
+        assertNotNull(manager.previewLocation.value)
+        assertEquals(12.9716, manager.previewLocation.value!!.latitude, 1e-5)
+        assertEquals(GpsSignalState.ACQUIRING_COARSE, manager.gpsSignal.value.state)
+        assertEquals("Network", manager.gpsSignal.value.lastFixProvider)
+
+        // High-accuracy fix (12m) locks signal
+        manager.onPreviewLocation(
+            sample = GpsSample(latitude = 12.9720, longitude = 77.5950, accuracyMeters = 12f),
+            provider = "Fused",
+        )
+        assertEquals(GpsSignalState.LOCKED, manager.gpsSignal.value.state)
+        assertEquals(12f, manager.gpsSignal.value.lastFixAccuracyMeters)
+
+        // Switching to approximate-only downgrades status honestly
+        manager.setLocationContext(
+            hasLocationPermission = true,
+            hasFineLocationPermission = false,
+            isSystemLocationEnabled = true,
+        )
+        assertEquals(GpsSignalState.APPROXIMATE_ONLY, manager.gpsSignal.value.state)
+
+        // System toggle off overrides status to DISABLED
+        manager.setLocationContext(
+            hasLocationPermission = true,
+            hasFineLocationPermission = true,
+            isSystemLocationEnabled = false,
+        )
+        assertEquals(GpsSignalState.DISABLED, manager.gpsSignal.value.state)
+    }
 }
 
 private class InMemoryPreferencesDataStore : DataStore<Preferences> {

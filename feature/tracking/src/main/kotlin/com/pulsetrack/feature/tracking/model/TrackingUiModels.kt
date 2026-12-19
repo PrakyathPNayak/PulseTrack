@@ -11,6 +11,7 @@ import com.pulsetrack.core.model.TrackingLap
 import com.pulsetrack.core.model.TrackingSession
 import com.pulsetrack.core.model.UiState
 import com.pulsetrack.core.model.UnitSystem
+import com.pulsetrack.core.sensors.GpsSignalInfo
 import com.pulsetrack.core.sensors.SensorCapabilities
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.ImmutableMap
@@ -61,12 +62,18 @@ enum class ExplorePathColorMode(val label: String) {
 @Immutable
 data class PermissionStatus(
     val hasLocationPermission: Boolean = true,
+    val hasFineLocationPermission: Boolean = hasLocationPermission,
+    val isSystemLocationEnabled: Boolean = true,
     val hasActivityRecognitionPermission: Boolean = true,
     val hasNotificationPermission: Boolean = true,
     val isPermanentlyDenied: Boolean = false,
 ) {
     val allGranted: Boolean
-        get() = hasLocationPermission && hasActivityRecognitionPermission && hasNotificationPermission
+        get() = hasLocationPermission &&
+            hasFineLocationPermission &&
+            isSystemLocationEnabled &&
+            hasActivityRecognitionPermission &&
+            hasNotificationPermission
 
     val missingCoreTrackingPermissions: Boolean
         get() = !hasLocationPermission || !hasActivityRecognitionPermission
@@ -173,6 +180,8 @@ data class TrackingLiveContent(
     val exploreState: ExploreMapState = ExploreMapState(),
     val pendingDraft: PendingSessionDraft? = null,
     val lastSavedSessionId: Long? = null,
+    val previewLocation: LocationPoint? = null,
+    val gpsSignal: GpsSignalInfo = GpsSignalInfo(),
 )
 
 @Immutable
@@ -229,6 +238,8 @@ sealed interface TrackingAction {
     data class SelectHistoryActivityFilter(val activityType: ActivityType?) : TrackingAction
     data class DeleteSession(val sessionId: Long) : TrackingAction
     data class UpdatePermissions(val status: PermissionStatus) : TrackingAction
+    data object RefreshLocation : TrackingAction
+    data object RefreshLocationUpdates : TrackingAction
     data object RetryHistory : TrackingAction
 }
 

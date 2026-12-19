@@ -18,6 +18,7 @@ import com.pulsetrack.core.model.TrackingSession
 import com.pulsetrack.core.model.TrackingStatus
 import com.pulsetrack.core.model.UiState
 import com.pulsetrack.core.model.UnitSystem
+import com.pulsetrack.core.sensors.GpsSignalInfo
 import com.pulsetrack.core.sensors.SensorCapabilities
 import com.pulsetrack.core.sensors.TrackingSessionManager
 import com.pulsetrack.feature.tracking.domain.LocationHistoryAnalyzer
@@ -193,12 +194,18 @@ class TrackingViewModel @Inject constructor(
         trackingSessionManager.sensorCapabilities,
         trackingSessionManager.currentCadenceSpm,
         combine(
-            trackingSessionManager.currentGradePercent,
-            trackingSessionManager.maxSpeedMps,
-            trackingSessionManager.pendingDraft,
+            combine(
+                trackingSessionManager.currentGradePercent,
+                trackingSessionManager.maxSpeedMps,
+                trackingSessionManager.pendingDraft,
+                ::Triple,
+            ),
+            trackingSessionManager.previewLocation,
+            trackingSessionManager.gpsSignal,
             ::Triple,
         ),
-    ) { metrics, laps, capabilities, cadence, (grade, maxSpeed, draft) ->
+    ) { metrics, laps, capabilities, cadence, (extra, previewLoc, gpsSignal) ->
+        val (grade, maxSpeed, draft) = extra
         LiveTelemetrySnapshot(
             metrics = metrics,
             laps = laps.toImmutableList(),
@@ -207,6 +214,8 @@ class TrackingViewModel @Inject constructor(
             gradePercent = grade,
             maxSpeedMps = maxSpeed,
             pendingDraft = draft,
+            previewLocation = previewLoc,
+            gpsSignal = gpsSignal,
         )
     }
 
@@ -277,6 +286,8 @@ class TrackingViewModel @Inject constructor(
             exploreState = exploreState,
             pendingDraft = telemetry.pendingDraft,
             lastSavedSessionId = controls.lastSavedSessionId,
+            previewLocation = telemetry.previewLocation,
+            gpsSignal = telemetry.gpsSignal,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -410,8 +421,35 @@ class TrackingViewModel @Inject constructor(
             }
 
             is TrackingAction.UpdatePermissions -> {
+                val prev = permissionStatus.value
                 permissionStatus.value = action.status
                 trackingSessionManager.refreshCapabilities()
+                trackingSessionManager.setLocationContext(
+                    hasLocationPermission = action.status.hasLocationPermission,
+                    hasFineLocationPermission = action.status.hasFineLocationPermission,
+                    isSystemLocationEnabled = action.status.isSystemLocationEnabled,
+                )
+                val status = trackingSessionManager.liveMetrics.value.status
+                val upgradedLocation = (!prev.hasLocationPermission && action.status.hasLocationPermission) ||
+                    (!prev.hasFineLocationPermission && action.status.hasFineLocationPermission) ||
+                    (!prev.isSystemLocationEnabled && action.status.isSystemLocationEnabled)
+                if (action.status.hasLocationPermission && action.status.isSystemLocationEnabled) {
+                    if (status == TrackingStatus.ACTIVE || status == TrackingStatus.PAUSED) {
+                        if (upgradedLocation) {
+                            serviceController.refreshLocationUpdates()
+                        }
+                    } else {
+                        serviceController.refreshCurrentLocation()
+                    }
+                }
+            }
+
+            TrackingAction.RefreshLocation -> {
+                serviceController.refreshCurrentLocation()
+            }
+
+            TrackingAction.RefreshLocationUpdates -> {
+                serviceController.refreshLocationUpdates()
             }
 
             TrackingAction.RetryHistory -> {
@@ -448,6 +486,8 @@ class TrackingViewModel @Inject constructor(
         val gradePercent: Double,
         val maxSpeedMps: Double,
         val pendingDraft: PendingSessionDraft?,
+        val previewLocation: LocationPoint?,
+        val gpsSignal: GpsSignalInfo,
     )
 
     private data class UiControlSnapshot(
