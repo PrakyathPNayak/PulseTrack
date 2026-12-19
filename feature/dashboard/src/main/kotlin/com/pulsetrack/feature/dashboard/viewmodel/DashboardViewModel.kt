@@ -4,17 +4,22 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.pulsetrack.core.biometrics.BmrCalculator
 import com.pulsetrack.core.biometrics.HydrationCalculator
+import com.pulsetrack.core.biometrics.NutritionCalculator
 import com.pulsetrack.core.biometrics.StrideCalculator
 import com.pulsetrack.core.database.dao.HydrationDao
+import com.pulsetrack.core.database.dao.NutritionDao
 import com.pulsetrack.core.database.dao.TrackingDao
 import com.pulsetrack.core.database.dao.UserProfileDao
 import com.pulsetrack.core.database.dao.UtilityDao
 import com.pulsetrack.core.database.mapper.toModel
 import com.pulsetrack.core.database.preferences.DefaultDashboardCards
 import com.pulsetrack.core.database.preferences.UserPreferencesDataStore
+import com.pulsetrack.core.model.CalorieGoalMode
 import com.pulsetrack.core.model.DashboardCardConfig
 import com.pulsetrack.core.model.DashboardCardType
 import com.pulsetrack.core.model.HydrationGoalBreakdown
+import com.pulsetrack.core.model.MacroSplit
+import com.pulsetrack.core.model.NutritionLog
 import com.pulsetrack.core.model.TrackingSession
 import com.pulsetrack.core.model.UiState
 import com.pulsetrack.core.model.UserProfile
@@ -46,6 +51,7 @@ class DashboardViewModel @Inject constructor(
     private val trackingDao: TrackingDao,
     private val hydrationDao: HydrationDao,
     private val utilityDao: UtilityDao,
+    private val nutritionDao: NutritionDao,
     private val preferencesDataStore: UserPreferencesDataStore,
     private val clock: Clock,
 ) : ViewModel() {
@@ -54,25 +60,52 @@ class DashboardViewModel @Inject constructor(
     private val retryTrigger = MutableStateFlow(0)
     private var latestCardConfigs: ImmutableList<DashboardCardConfig> = DefaultDashboardCards
 
-    private val coreDataFlow = combine(
+    private val telemetryBaseFlow = combine(
         userProfileDao.observeProfile(),
         trackingDao.observeAllSessions(),
         hydrationDao.observeAllLogs(),
         utilityDao.observePinnedItems(),
         preferencesDataStore.preferences,
     ) { profileEntity, sessionEntities, hydrationEntities, pinnedUtilityEntities, prefs ->
-        RawDashboardData(
+        BaseDashboardData(
             profile = profileEntity?.toModel() ?: UserProfile(),
             sessions = sessionEntities.map { it.toModel() },
             hydrationLogs = hydrationEntities.map { it.toModel() },
             pinnedUtilityCount = pinnedUtilityEntities.size,
             cardConfigs = normalizeCardConfigs(prefs.dashboardCards),
+            calorieGoalMode = prefs.calorieGoalMode,
+            customDailyCalorieGoal = prefs.customDailyCalorieGoal,
+            macroSplit = MacroSplit(
+                proteinPct = prefs.macroProteinPct,
+                carbsPct = prefs.macroCarbsPct,
+                fatPct = prefs.macroFatPct,
+            ),
         )
     }
 
     val uiState: StateFlow<UiState<DashboardContent>> = retryTrigger
         .flatMapLatest {
-            combine(coreDataFlow, isCustomizeSheetOpen) { raw, sheetOpen ->
+            val zoneId = ZoneId.systemDefault()
+            val today = Instant.ofEpochMilli(clock.currentTimeMs()).atZone(zoneId).toLocalDate()
+            val startOfTodayMs = today.atStartOfDay(zoneId).toInstant().toEpochMilli()
+            val endOfTodayMs = today.plusDays(1L).atStartOfDay(zoneId).toInstant().toEpochMilli() - 1L
+
+            combine(
+                telemetryBaseFlow,
+                nutritionDao.observeLogsInRange(startOfTodayMs, endOfTodayMs),
+                isCustomizeSheetOpen,
+            ) { base, nutritionEntities, sheetOpen ->
+                val raw = RawDashboardData(
+                    profile = base.profile,
+                    sessions = base.sessions,
+                    hydrationLogs = base.hydrationLogs,
+                    todayNutritionLogs = nutritionEntities.map { it.toModel() },
+                    pinnedUtilityCount = base.pinnedUtilityCount,
+                    cardConfigs = base.cardConfigs,
+                    calorieGoalMode = base.calorieGoalMode,
+                    customDailyCalorieGoal = base.customDailyCalorieGoal,
+                    macroSplit = base.macroSplit,
+                )
                 latestCardConfigs = raw.cardConfigs
                 UiState.Success(buildDashboardContent(raw, sheetOpen)) as UiState<DashboardContent>
             }.catch { throwable ->
@@ -183,6 +216,15 @@ class DashboardViewModel @Inject constructor(
 
         val bmr = BmrCalculator.calculateBmrKcal(raw.profile)
         val tdee = BmrCalculator.calculateTdeeKcal(bmr, raw.profile.activityMultiplier)
+        val calorieBreakdown = NutritionCalculator.calculateDailyGoal(
+            profile = raw.profile,
+            goalMode = raw.calorieGoalMode,
+            activeCaloriesBurned = todayActiveKcal,
+            logs = raw.todayNutritionLogs,
+            activityMultiplier = raw.profile.activityMultiplier,
+            customDailyGoalOverride = raw.customDailyCalorieGoal,
+            macroSplit = raw.macroSplit,
+        )
         val strideCm = computeAdaptiveStride(raw.profile, raw.sessions)
 
         val personalRecords = PersonalRecordsCalculator.calculate(
@@ -198,6 +240,10 @@ class DashboardViewModel @Inject constructor(
             hydrationLogs = raw.hydrationLogs,
             nowEpochMs = nowMs,
             zoneId = zoneId,
+            nutritionLogs = raw.todayNutritionLogs,
+            calorieGoalMode = raw.calorieGoalMode,
+            customDailyCalorieGoal = raw.customDailyCalorieGoal,
+            macroSplit = raw.macroSplit,
         )
 
         return DashboardContent(
@@ -212,6 +258,7 @@ class DashboardViewModel @Inject constructor(
             weekElevationGainMeters = weekElevation,
             adaptiveStrideCm = strideCm,
             hydrationBreakdown = hydrationBreakdown,
+            calorieBreakdown = calorieBreakdown,
             recentSession = raw.sessions.firstOrNull(),
             pinnedUtilityCount = raw.pinnedUtilityCount,
             personalRecords = personalRecords,
@@ -251,11 +298,26 @@ class DashboardViewModel @Inject constructor(
             .toImmutableList()
     }
 
-    private data class RawDashboardData(
+    private data class BaseDashboardData(
         val profile: UserProfile,
         val sessions: List<TrackingSession>,
         val hydrationLogs: List<com.pulsetrack.core.model.HydrationLog>,
         val pinnedUtilityCount: Int,
         val cardConfigs: ImmutableList<DashboardCardConfig>,
+        val calorieGoalMode: CalorieGoalMode,
+        val customDailyCalorieGoal: Int?,
+        val macroSplit: MacroSplit,
+    )
+
+    private data class RawDashboardData(
+        val profile: UserProfile,
+        val sessions: List<TrackingSession>,
+        val hydrationLogs: List<com.pulsetrack.core.model.HydrationLog>,
+        val todayNutritionLogs: List<NutritionLog>,
+        val pinnedUtilityCount: Int,
+        val cardConfigs: ImmutableList<DashboardCardConfig>,
+        val calorieGoalMode: CalorieGoalMode,
+        val customDailyCalorieGoal: Int?,
+        val macroSplit: MacroSplit,
     )
 }

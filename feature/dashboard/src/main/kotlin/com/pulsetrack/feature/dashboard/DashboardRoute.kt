@@ -43,6 +43,7 @@ fun NavGraphBuilder.dashboardNavGraph(
     onNavigateToUtility: () -> Unit,
     onNavigateToProfile: () -> Unit,
     onNavigateBack: () -> Unit,
+    onNavigateToNutrition: () -> Unit = {},
     onOnboardingFinished: () -> Unit = onNavigateBack,
     onOpenTutorial: () -> Unit = {},
     onTutorialFinished: () -> Unit = onNavigateBack,
@@ -51,6 +52,7 @@ fun NavGraphBuilder.dashboardNavGraph(
         DashboardScreenRoute(
             onNavigateToTracking = onNavigateToTracking,
             onNavigateToHydration = onNavigateToHydration,
+            onNavigateToNutrition = onNavigateToNutrition,
             onNavigateToUtility = onNavigateToUtility,
             onNavigateToProfile = onNavigateToProfile,
         )
@@ -84,6 +86,7 @@ fun DashboardScreenRoute(
     onNavigateToUtility: () -> Unit,
     onNavigateToProfile: () -> Unit,
     modifier: Modifier = Modifier,
+    onNavigateToNutrition: () -> Unit = {},
     viewModel: DashboardViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -95,6 +98,7 @@ fun DashboardScreenRoute(
         onNavigateToHydration = onNavigateToHydration,
         onNavigateToUtility = onNavigateToUtility,
         onNavigateToProfile = onNavigateToProfile,
+        onNavigateToNutrition = onNavigateToNutrition,
         modifier = modifier,
     )
 }

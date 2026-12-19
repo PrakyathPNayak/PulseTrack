@@ -31,6 +31,7 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.LocalFireDepartment
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.RestartAlt
+import androidx.compose.material.icons.outlined.Restaurant
 import androidx.compose.material.icons.outlined.Terrain
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.outlined.WarningAmber
@@ -75,6 +76,7 @@ import com.pulsetrack.feature.dashboard.domain.DashboardFormatters
 import com.pulsetrack.feature.dashboard.domain.PersonalRecordsSummary
 import com.pulsetrack.feature.dashboard.model.DashboardContent
 import kotlinx.collections.immutable.ImmutableList
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -380,6 +382,143 @@ fun CaloriesSummaryCard(
             color = accent,
             trackColor = accent.copy(alpha = 0.16f),
             strokeCap = StrokeCap.Round,
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun NutritionSummaryCard(
+    content: DashboardContent,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val accent = PulseTheme.colors.calories
+    val breakdown = content.calorieBreakdown
+    val isOver = breakdown.remainingKcal < 0.0
+    val pct = (breakdown.progressFraction * 100f).roundToInt()
+    val statusColor = if (isOver) PulseTheme.colors.utilityAmber else PulseTheme.colors.elevation
+    val fontScale = LocalDensity.current.fontScale
+
+    PulseCard(onClick = onClick, modifier = modifier) {
+        CardHeaderRow(
+            title = "Nutrition & Calories",
+            icon = Icons.Outlined.Restaurant,
+            accentColor = accent,
+            trailingText = "$pct%",
+        )
+        Spacer(modifier = Modifier.height(PulseSpacing.sm))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(PulseSpacing.md),
+        ) {
+            MetricReadout(
+                label = "Eaten",
+                value = DashboardFormatters.formatKcal(breakdown.consumedKcal),
+                unit = "kcal",
+                accentColor = accent,
+                supportingText = "Target ${DashboardFormatters.formatKcal(breakdown.totalGoalKcal)} kcal",
+                modifier = Modifier.weight(1f),
+            )
+            MetricReadout(
+                label = if (isOver) "Over" else "Remaining",
+                value = DashboardFormatters.formatKcal(abs(breakdown.remainingKcal)),
+                unit = "kcal",
+                accentColor = statusColor,
+                valueStyle = PulseTheme.metricTypography.metricTitle,
+                supportingText = breakdown.goalMode.displayName,
+                showAccentDot = false,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        Spacer(modifier = Modifier.height(PulseSpacing.sm))
+        LinearProgressIndicator(
+            progress = { breakdown.progressFraction.coerceIn(0f, 1f) },
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(8.dp)
+                .clip(RoundedCornerShape(4.dp)),
+            color = if (isOver) PulseTheme.colors.utilityAmber else accent,
+            trackColor = accent.copy(alpha = 0.16f),
+            strokeCap = StrokeCap.Round,
+        )
+        Spacer(modifier = Modifier.height(PulseSpacing.sm))
+        if (fontScale >= 1.3f) {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(PulseSpacing.xs),
+                verticalArrangement = Arrangement.spacedBy(PulseSpacing.xs),
+            ) {
+                MacroSummaryPill(
+                    label = "P",
+                    consumedGrams = breakdown.consumedProteinGrams,
+                    goalGrams = breakdown.proteinGoalGrams,
+                    color = PulseTheme.colors.hydration,
+                )
+                MacroSummaryPill(
+                    label = "C",
+                    consumedGrams = breakdown.consumedCarbsGrams,
+                    goalGrams = breakdown.carbsGoalGrams,
+                    color = PulseTheme.colors.utilityAmber,
+                )
+                MacroSummaryPill(
+                    label = "F",
+                    consumedGrams = breakdown.consumedFatGrams,
+                    goalGrams = breakdown.fatGoalGrams,
+                    color = PulseTheme.colors.utilityViolet,
+                )
+            }
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(PulseSpacing.xs),
+            ) {
+                MacroSummaryPill(
+                    label = "P",
+                    consumedGrams = breakdown.consumedProteinGrams,
+                    goalGrams = breakdown.proteinGoalGrams,
+                    color = PulseTheme.colors.hydration,
+                    modifier = Modifier.weight(1f),
+                )
+                MacroSummaryPill(
+                    label = "C",
+                    consumedGrams = breakdown.consumedCarbsGrams,
+                    goalGrams = breakdown.carbsGoalGrams,
+                    color = PulseTheme.colors.utilityAmber,
+                    modifier = Modifier.weight(1f),
+                )
+                MacroSummaryPill(
+                    label = "F",
+                    consumedGrams = breakdown.consumedFatGrams,
+                    goalGrams = breakdown.fatGoalGrams,
+                    color = PulseTheme.colors.utilityViolet,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MacroSummaryPill(
+    label: String,
+    consumedGrams: Double,
+    goalGrams: Double,
+    color: Color,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(color.copy(alpha = 0.14f))
+            .padding(horizontal = PulseSpacing.xs, vertical = PulseSpacing.xxs),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = "$label ${consumedGrams.coerceAtLeast(0.0).roundToInt()}/${goalGrams.coerceAtLeast(0.0).roundToInt()}g",
+            style = PulseTheme.metricTypography.metricLabel.copy(color = color),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }

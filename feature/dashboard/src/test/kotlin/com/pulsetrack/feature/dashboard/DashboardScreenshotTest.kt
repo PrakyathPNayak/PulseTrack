@@ -10,6 +10,8 @@ import androidx.compose.ui.unit.Density
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.pulsetrack.core.designsystem.theme.PulseTrackTheme
 import com.pulsetrack.core.model.ActivityType
+import com.pulsetrack.core.model.CalorieGoalBreakdown
+import com.pulsetrack.core.model.CalorieGoalMode
 import com.pulsetrack.core.model.CrossMetricInsight
 import com.pulsetrack.core.model.DashboardCardConfig
 import com.pulsetrack.core.model.DashboardCardType
@@ -373,6 +375,20 @@ class DashboardScreenshotTest {
                 consumedEffectiveMl = 2_450,
                 consumedRawMl = 2_500,
             ),
+            calorieBreakdown = CalorieGoalBreakdown(
+                bmrKcal = 1_713.0,
+                tdeeKcal = 2_355.0,
+                goalMode = CalorieGoalMode.LOSE,
+                targetAdjustmentKcal = CalorieGoalMode.LOSE.adjustmentKcal,
+                activeCaloriesBurned = 486.0,
+                consumedKcal = 1_640.0,
+                proteinGoalGrams = 176.0,
+                carbsGoalGrams = 234.0,
+                fatGoalGrams = 78.0,
+                consumedProteinGrams = 128.0,
+                consumedCarbsGrams = 172.0,
+                consumedFatGrams = 49.0,
+            ),
             recentSession = recentSession,
             pinnedUtilityCount = 3,
             personalRecords = PersonalRecordsSummary(
@@ -407,13 +423,14 @@ class DashboardScreenshotTest {
             ),
             cardConfigs = persistentListOf(
                 DashboardCardConfig(DashboardCardType.INSIGHTS, visible = true, sortOrder = 0),
-                DashboardCardConfig(DashboardCardType.CALORIES, visible = true, sortOrder = 1),
-                DashboardCardConfig(DashboardCardType.STEPS, visible = true, sortOrder = 2),
-                DashboardCardConfig(DashboardCardType.HYDRATION, visible = true, sortOrder = 3),
-                DashboardCardConfig(DashboardCardType.PERSONAL_RECORDS, visible = true, sortOrder = 4),
-                DashboardCardConfig(DashboardCardType.ELEVATION, visible = true, sortOrder = 5),
-                DashboardCardConfig(DashboardCardType.RECENT_WORKOUT, visible = true, sortOrder = 6),
-                DashboardCardConfig(DashboardCardType.QUICK_UTILITY, visible = true, sortOrder = 7),
+                DashboardCardConfig(DashboardCardType.NUTRITION, visible = true, sortOrder = 1),
+                DashboardCardConfig(DashboardCardType.CALORIES, visible = true, sortOrder = 2),
+                DashboardCardConfig(DashboardCardType.STEPS, visible = true, sortOrder = 3),
+                DashboardCardConfig(DashboardCardType.HYDRATION, visible = true, sortOrder = 4),
+                DashboardCardConfig(DashboardCardType.PERSONAL_RECORDS, visible = true, sortOrder = 5),
+                DashboardCardConfig(DashboardCardType.ELEVATION, visible = true, sortOrder = 6),
+                DashboardCardConfig(DashboardCardType.RECENT_WORKOUT, visible = true, sortOrder = 7),
+                DashboardCardConfig(DashboardCardType.QUICK_UTILITY, visible = true, sortOrder = 8),
             ),
         )
     }

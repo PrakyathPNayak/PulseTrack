@@ -16,8 +16,8 @@ android {
         applicationId = "com.pulsetrack.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.0.1"
+        versionCode = 3
+        versionName = "1.1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -73,6 +73,7 @@ dependencies {
     implementation(project(":feature:dashboard"))
     implementation(project(":feature:tracking"))
     implementation(project(":feature:hydration"))
+    implementation(project(":feature:nutrition"))
     implementation(project(":feature:utility"))
     implementation(project(":feature:widgets"))
 

@@ -41,6 +41,9 @@ jobs:
         run: chmod +x gradlew
 
       - name: Run unit tests and assemble debug APK
+        env:
+          FATSECRET_CLIENT_ID: ${{ secrets.FATSECRET_CLIENT_ID }}
+          FATSECRET_CLIENT_SECRET: ${{ secrets.FATSECRET_CLIENT_SECRET }}
         run: ./gradlew testDebugUnitTest assembleDebug --no-parallel
 
       - name: Prepare versioned APK artifact

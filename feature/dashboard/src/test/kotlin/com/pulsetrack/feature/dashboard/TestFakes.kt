@@ -4,13 +4,16 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.emptyPreferences
 import com.pulsetrack.core.database.dao.HydrationDao
+import com.pulsetrack.core.database.dao.NutritionDao
 import com.pulsetrack.core.database.dao.PrivacyZoneDao
 import com.pulsetrack.core.database.dao.TrackingDao
 import com.pulsetrack.core.database.dao.UserProfileDao
 import com.pulsetrack.core.database.dao.UtilityDao
+import com.pulsetrack.core.database.entity.CachedFoodEntity
 import com.pulsetrack.core.database.entity.CounterTapLogEntity
 import com.pulsetrack.core.database.entity.HydrationLogEntity
 import com.pulsetrack.core.database.entity.LocationPointEntity
+import com.pulsetrack.core.database.entity.NutritionLogEntity
 import com.pulsetrack.core.database.entity.PrivacyZoneEntity
 import com.pulsetrack.core.database.entity.TrackingSessionEntity
 import com.pulsetrack.core.database.entity.UserProfileEntity
@@ -313,6 +316,65 @@ internal class FakeHealthConnectGateway(
 
     override suspend fun insertWeight(weightKg: Double, time: Instant) {
         insertedWeights += weightKg
+    }
+}
+
+internal class FakeNutritionDao(
+    initialLogs: List<NutritionLogEntity> = emptyList(),
+) : NutritionDao {
+    private val logsFlow = MutableStateFlow(initialLogs)
+    private val cachedFoodsFlow = MutableStateFlow<List<CachedFoodEntity>>(emptyList())
+    private var nextLogId = (initialLogs.maxOfOrNull { it.id } ?: 0L) + 1L
+
+    override fun observeLogsInRange(startEpochMs: Long, endEpochMs: Long): Flow<List<NutritionLogEntity>> =
+        logsFlow.map { list ->
+            list.filter { it.loggedAtEpochMs in startEpochMs..endEpochMs }
+                .sortedByDescending { it.loggedAtEpochMs }
+        }
+
+    override suspend fun getLogsInRange(startEpochMs: Long, endEpochMs: Long): List<NutritionLogEntity> =
+        logsFlow.value.filter { it.loggedAtEpochMs in startEpochMs..endEpochMs }
+            .sortedByDescending { it.loggedAtEpochMs }
+
+    override fun observeRecentLogs(limit: Int): Flow<List<NutritionLogEntity>> =
+        logsFlow.map { list -> list.sortedByDescending { it.loggedAtEpochMs }.take(limit) }
+
+    override suspend fun insertLog(log: NutritionLogEntity): Long {
+        val id = if (log.id == 0L) nextLogId++ else log.id
+        logsFlow.value = logsFlow.value.filterNot { it.id == id } + log.copy(id = id)
+        return id
+    }
+
+    override suspend fun updateLog(log: NutritionLogEntity) {
+        logsFlow.value = logsFlow.value.map { if (it.id == log.id) log else it }
+    }
+
+    override suspend fun deleteLog(id: Long) {
+        logsFlow.value = logsFlow.value.filterNot { it.id == id }
+    }
+
+    override fun observeCachedFoods(): Flow<List<CachedFoodEntity>> = cachedFoodsFlow
+    override fun observeFavoriteFoods(): Flow<List<CachedFoodEntity>> =
+        cachedFoodsFlow.map { list -> list.filter { it.isFavorite } }
+    override fun observeCustomFoods(): Flow<List<CachedFoodEntity>> =
+        cachedFoodsFlow.map { list -> list.filter { it.source == "CUSTOM" } }
+    override suspend fun getCachedFoodById(foodId: String): CachedFoodEntity? =
+        cachedFoodsFlow.value.firstOrNull { it.foodId == foodId }
+    override suspend fun searchCachedFoods(query: String): List<CachedFoodEntity> =
+        cachedFoodsFlow.value.filter {
+            it.name.contains(query, ignoreCase = true) ||
+                it.brandName.orEmpty().contains(query, ignoreCase = true)
+        }
+    override suspend fun upsertCachedFood(food: CachedFoodEntity) {
+        cachedFoodsFlow.value = cachedFoodsFlow.value.filterNot { it.foodId == food.foodId } + food
+    }
+    override suspend fun setFavorite(foodId: String, isFavorite: Boolean) {
+        cachedFoodsFlow.value = cachedFoodsFlow.value.map {
+            if (it.foodId == foodId) it.copy(isFavorite = isFavorite) else it
+        }
+    }
+    override suspend fun deleteCachedFood(foodId: String) {
+        cachedFoodsFlow.value = cachedFoodsFlow.value.filterNot { it.foodId == foodId }
     }
 }
 

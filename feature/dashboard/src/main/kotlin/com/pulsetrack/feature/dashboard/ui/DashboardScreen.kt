@@ -36,6 +36,7 @@ import com.pulsetrack.feature.dashboard.ui.components.DailyRingsHeroCard
 import com.pulsetrack.feature.dashboard.ui.components.ElevationGainCard
 import com.pulsetrack.feature.dashboard.ui.components.HydrationProgressCard
 import com.pulsetrack.feature.dashboard.ui.components.InsightsBannerCard
+import com.pulsetrack.feature.dashboard.ui.components.NutritionSummaryCard
 import com.pulsetrack.feature.dashboard.ui.components.PersonalRecordsCard
 import com.pulsetrack.feature.dashboard.ui.components.QuickUtilityLauncherCard
 import com.pulsetrack.feature.dashboard.ui.components.RecentWorkoutCard
@@ -51,6 +52,7 @@ fun DashboardScreen(
     onNavigateToUtility: () -> Unit,
     onNavigateToProfile: () -> Unit,
     modifier: Modifier = Modifier,
+    onNavigateToNutrition: () -> Unit = {},
 ) {
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -119,6 +121,7 @@ fun DashboardScreen(
                         onAction = onAction,
                         onNavigateToTracking = onNavigateToTracking,
                         onNavigateToHydration = onNavigateToHydration,
+                        onNavigateToNutrition = onNavigateToNutrition,
                         onNavigateToUtility = onNavigateToUtility,
                     )
                 }
@@ -133,6 +136,7 @@ private fun DashboardSuccessBody(
     onAction: (DashboardAction) -> Unit,
     onNavigateToTracking: () -> Unit,
     onNavigateToHydration: () -> Unit,
+    onNavigateToNutrition: () -> Unit,
     onNavigateToUtility: () -> Unit,
 ) {
     val visibleCards = remember(content.cardConfigs) {
@@ -221,7 +225,10 @@ private fun DashboardSuccessBody(
                         onNavigateToHydration = onNavigateToHydration,
                     )
 
-                    DashboardCardType.NUTRITION -> Unit
+                    DashboardCardType.NUTRITION -> NutritionSummaryCard(
+                        content = content,
+                        onClick = onNavigateToNutrition,
+                    )
                 }
             }
         }

@@ -2,6 +2,7 @@ package com.pulsetrack.feature.dashboard.model
 
 import androidx.compose.runtime.Immutable
 import com.pulsetrack.core.database.preferences.DefaultDashboardCards
+import com.pulsetrack.core.model.CalorieGoalBreakdown
 import com.pulsetrack.core.model.CrossMetricInsight
 import com.pulsetrack.core.model.DashboardCardConfig
 import com.pulsetrack.core.model.DashboardCardType
@@ -30,6 +31,10 @@ data class DashboardContent(
     val weekElevationGainMeters: Double = 0.0,
     val adaptiveStrideCm: Double = 72.5,
     val hydrationBreakdown: HydrationGoalBreakdown = HydrationGoalBreakdown(baseGoalMl = 2_310),
+    val calorieBreakdown: CalorieGoalBreakdown = CalorieGoalBreakdown(
+        bmrKcal = 1_575.75,
+        tdeeKcal = 2_166.66,
+    ),
     val recentSession: TrackingSession? = null,
     val pinnedUtilityCount: Int = 0,
     val personalRecords: PersonalRecordsSummary = PersonalRecordsSummary(),

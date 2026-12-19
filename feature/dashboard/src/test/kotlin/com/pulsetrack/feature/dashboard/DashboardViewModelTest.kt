@@ -1,14 +1,18 @@
 package com.pulsetrack.feature.dashboard
 
 import com.pulsetrack.core.database.entity.HydrationLogEntity
+import com.pulsetrack.core.database.entity.NutritionLogEntity
 import com.pulsetrack.core.database.entity.TrackingSessionEntity
 import com.pulsetrack.core.database.entity.UserProfileEntity
 import com.pulsetrack.core.database.entity.UtilityItemEntity
 import com.pulsetrack.core.model.ActivityType
+import com.pulsetrack.core.model.CalorieGoalMode
 import com.pulsetrack.core.model.DashboardCardType
 import com.pulsetrack.core.model.DrinkType
 import com.pulsetrack.core.model.ElevationSource
+import com.pulsetrack.core.model.FoodSource
 import com.pulsetrack.core.model.Gender
+import com.pulsetrack.core.model.MealType
 import com.pulsetrack.core.model.UiState
 import com.pulsetrack.core.model.UnitSystem
 import com.pulsetrack.core.model.UtilityItemType
@@ -116,13 +120,49 @@ class DashboardViewModelTest {
                 ),
             ),
         )
+        val nutritionDao = FakeNutritionDao(
+            initialLogs = listOf(
+                NutritionLogEntity(
+                    id = 1L,
+                    foodId = "offline_chicken",
+                    foodName = "Grilled Chicken Bowl",
+                    brandName = null,
+                    mealType = MealType.LUNCH.name,
+                    servingDescription = "1 bowl",
+                    servingsCount = 1.0,
+                    caloriesKcal = 620.0,
+                    proteinGrams = 54.0,
+                    carbsGrams = 58.0,
+                    fatGrams = 18.0,
+                    saturatedFatGrams = 4.0,
+                    polyunsaturatedFatGrams = 3.0,
+                    monounsaturatedFatGrams = 6.0,
+                    transFatGrams = 0.0,
+                    cholesterolMg = 95.0,
+                    sodiumMg = 540.0,
+                    potassiumMg = 620.0,
+                    fiberGrams = 7.0,
+                    sugarGrams = 4.0,
+                    addedSugarsGrams = 0.0,
+                    vitaminAMcg = 80.0,
+                    vitaminCMg = 12.0,
+                    vitaminDMcg = 0.5,
+                    calciumMg = 65.0,
+                    ironMg = 3.2,
+                    source = FoodSource.OFFLINE_CATALOG.name,
+                    loggedAtEpochMs = nowMs - 900_000L,
+                ),
+            ),
+        )
         val prefs = createTestPreferencesDataStore()
+        prefs.setCalorieGoalMode(CalorieGoalMode.LOSE)
 
         val viewModel = DashboardViewModel(
             userProfileDao = profileDao,
             trackingDao = trackingDao,
             hydrationDao = hydrationDao,
             utilityDao = utilityDao,
+            nutritionDao = nutritionDao,
             preferencesDataStore = prefs,
             clock = clock,
         )
@@ -135,6 +175,10 @@ class DashboardViewModelTest {
         assertEquals(5_100, initial.data.todaySteps)
         assertEquals(410.0, initial.data.todayActiveCaloriesKcal, 0.01)
         assertEquals(1_500, initial.data.hydrationBreakdown.consumedEffectiveMl)
+        assertEquals(620.0, initial.data.calorieBreakdown.consumedKcal, 0.01)
+        assertEquals(54.0, initial.data.calorieBreakdown.consumedProteinGrams, 0.01)
+        assertEquals(CalorieGoalMode.LOSE, initial.data.calorieBreakdown.goalMode)
+        assertEquals(410.0, initial.data.calorieBreakdown.activeCaloriesBurned, 0.01)
         assertEquals(1, initial.data.pinnedUtilityCount)
         assertTrue(initial.data.insights.isNotEmpty())
 

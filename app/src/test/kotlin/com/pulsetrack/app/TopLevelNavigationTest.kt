@@ -9,6 +9,8 @@ import com.pulsetrack.feature.dashboard.OnboardingRoute
 import com.pulsetrack.feature.dashboard.ProfileSettingsRoute
 import com.pulsetrack.feature.dashboard.TutorialPermissionsRoute
 import com.pulsetrack.feature.hydration.HydrationRoute
+import com.pulsetrack.feature.nutrition.FoodSearchRoute
+import com.pulsetrack.feature.nutrition.NutritionRoute
 import com.pulsetrack.feature.tracking.SessionDetailRoute
 import com.pulsetrack.feature.tracking.TrackingRoute
 import com.pulsetrack.feature.utility.UtilityStudioRoute
@@ -22,10 +24,10 @@ class TopLevelNavigationTest {
     @Test
     fun topLevelDestinationsMatchExpectedOrderLabelsAndRoutes() {
         val entries = TopLevelDestination.entries
-        assertEquals(4, entries.size)
-        assertEquals(listOf("Dashboard", "Track", "Hydration", "Studio"), entries.map { it.label })
+        assertEquals(5, entries.size)
+        assertEquals(listOf("Home", "Track", "Water", "Food", "Studio"), entries.map { it.label })
         assertEquals(
-            listOf<Any>(DashboardRoute, TrackingRoute, HydrationRoute, UtilityStudioRoute),
+            listOf<Any>(DashboardRoute, TrackingRoute, HydrationRoute, NutritionRoute, UtilityStudioRoute),
             entries.map { it.route },
         )
     }
@@ -35,15 +37,17 @@ class TopLevelNavigationTest {
         assertTrue(shouldShowBottomBarForRoute(DashboardRoute::class))
         assertTrue(shouldShowBottomBarForRoute(TrackingRoute::class))
         assertTrue(shouldShowBottomBarForRoute(HydrationRoute::class))
+        assertTrue(shouldShowBottomBarForRoute(NutritionRoute::class))
         assertTrue(shouldShowBottomBarForRoute(UtilityStudioRoute::class))
     }
 
     @Test
-    fun bottomBarIsHiddenOnOnboardingProfileSessionDetailAndNull() {
+    fun bottomBarIsHiddenOnOnboardingProfileSessionDetailFoodSearchAndNull() {
         assertFalse(shouldShowBottomBarForRoute(OnboardingRoute::class))
         assertFalse(shouldShowBottomBarForRoute(TutorialPermissionsRoute::class))
         assertFalse(shouldShowBottomBarForRoute(ProfileSettingsRoute::class))
         assertFalse(shouldShowBottomBarForRoute(SessionDetailRoute::class))
+        assertFalse(shouldShowBottomBarForRoute(FoodSearchRoute::class))
         assertFalse(shouldShowBottomBarForRoute(null))
         assertFalse(shouldShowBottomBar(null))
         assertFalse(isTopLevelDestinationSelected(null, TopLevelDestination.DASHBOARD))

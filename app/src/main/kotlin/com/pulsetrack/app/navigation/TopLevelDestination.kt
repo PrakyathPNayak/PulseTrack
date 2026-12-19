@@ -3,9 +3,11 @@ package com.pulsetrack.app.navigation
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.DirectionsRun
 import androidx.compose.material.icons.automirrored.rounded.DirectionsRun
+import androidx.compose.material.icons.outlined.Restaurant
 import androidx.compose.material.icons.outlined.SpaceDashboard
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.outlined.WaterDrop
+import androidx.compose.material.icons.rounded.Restaurant
 import androidx.compose.material.icons.rounded.SpaceDashboard
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.WaterDrop
@@ -20,6 +22,8 @@ import com.pulsetrack.feature.dashboard.OnboardingRoute
 import com.pulsetrack.feature.dashboard.ProfileSettingsRoute
 import com.pulsetrack.feature.dashboard.TutorialPermissionsRoute
 import com.pulsetrack.feature.hydration.HydrationRoute
+import com.pulsetrack.feature.nutrition.FoodSearchRoute
+import com.pulsetrack.feature.nutrition.NutritionRoute
 import com.pulsetrack.feature.tracking.SessionDetailRoute
 import com.pulsetrack.feature.tracking.TrackingRoute
 import com.pulsetrack.feature.utility.UtilityStudioRoute
@@ -34,7 +38,7 @@ enum class TopLevelDestination(
     val unselectedIcon: ImageVector,
 ) {
     DASHBOARD(
-        label = "Dashboard",
+        label = "Home",
         route = DashboardRoute,
         routeClass = DashboardRoute::class,
         selectedIcon = Icons.Rounded.SpaceDashboard,
@@ -48,11 +52,18 @@ enum class TopLevelDestination(
         unselectedIcon = Icons.AutoMirrored.Outlined.DirectionsRun,
     ),
     HYDRATION(
-        label = "Hydration",
+        label = "Water",
         route = HydrationRoute,
         routeClass = HydrationRoute::class,
         selectedIcon = Icons.Rounded.WaterDrop,
         unselectedIcon = Icons.Outlined.WaterDrop,
+    ),
+    FOOD(
+        label = "Food",
+        route = NutritionRoute,
+        routeClass = NutritionRoute::class,
+        selectedIcon = Icons.Rounded.Restaurant,
+        unselectedIcon = Icons.Outlined.Restaurant,
     ),
     STUDIO(
         label = "Studio",
@@ -72,6 +83,7 @@ val HiddenBottomBarRouteClasses: Set<KClass<*>> = setOf(
     TutorialPermissionsRoute::class,
     ProfileSettingsRoute::class,
     SessionDetailRoute::class,
+    FoodSearchRoute::class,
 )
 
 fun shouldShowBottomBarForRoute(routeClass: KClass<*>?): Boolean =

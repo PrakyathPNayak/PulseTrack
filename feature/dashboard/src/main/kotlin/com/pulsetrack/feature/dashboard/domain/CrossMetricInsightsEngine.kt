@@ -1,9 +1,13 @@
 package com.pulsetrack.feature.dashboard.domain
 
 import com.pulsetrack.core.biometrics.HydrationCalculator
+import com.pulsetrack.core.biometrics.NutritionCalculator
+import com.pulsetrack.core.model.CalorieGoalMode
 import com.pulsetrack.core.model.CrossMetricInsight
 import com.pulsetrack.core.model.HydrationLog
 import com.pulsetrack.core.model.InsightSeverity
+import com.pulsetrack.core.model.MacroSplit
+import com.pulsetrack.core.model.NutritionLog
 import com.pulsetrack.core.model.TrackingSession
 import com.pulsetrack.core.model.UnitSystem
 import com.pulsetrack.core.model.UserProfile
@@ -52,6 +56,10 @@ object CrossMetricInsightsEngine {
         hydrationLogs: List<HydrationLog>,
         nowEpochMs: Long,
         zoneId: ZoneId = ZoneId.systemDefault(),
+        nutritionLogs: List<NutritionLog> = emptyList(),
+        calorieGoalMode: CalorieGoalMode = CalorieGoalMode.MAINTAIN,
+        customDailyCalorieGoal: Int? = null,
+        macroSplit: MacroSplit = MacroSplit(),
     ): ImmutableList<CrossMetricInsight> {
         val today = Instant.ofEpochMilli(nowEpochMs).atZone(zoneId).toLocalDate()
         val startDate = today.minusDays(LOOKBACK_DAYS - 1L)
@@ -193,6 +201,76 @@ object CrossMetricInsightsEngine {
                 metricTag = "RECOVERY",
                 severity = InsightSeverity.POSITIVE,
             )
+        }
+
+        // Rule 2.5: Today's nutrition & protein fueling insight
+        val todayNutrition = nutritionLogs.filter {
+            it.loggedAtEpochMs > 0L &&
+                Instant.ofEpochMilli(it.loggedAtEpochMs).atZone(zoneId).toLocalDate() == today
+        }
+        if (todayNutrition.isNotEmpty()) {
+            val breakdown = NutritionCalculator.calculateDailyGoal(
+                profile = profile,
+                goalMode = calorieGoalMode,
+                activeCaloriesBurned = todayBucket.activeCaloriesKcal,
+                logs = todayNutrition,
+                activityMultiplier = profile.activityMultiplier,
+                customDailyGoalOverride = customDailyCalorieGoal,
+                macroSplit = macroSplit,
+            )
+            when {
+                breakdown.consumedKcal > breakdown.totalGoalKcal * 1.15 -> {
+                    val over = (breakdown.consumedKcal - breakdown.totalGoalKcal).roundToInt()
+                    insights += CrossMetricInsight(
+                        id = "nutrition_over_target",
+                        title = "Above daily calorie target",
+                        description = String.format(
+                            Locale.US,
+                            "Logged %,d kcal today (+%,d kcal above your %,d kcal budget).",
+                            breakdown.consumedKcal.roundToInt(),
+                            over,
+                            breakdown.totalGoalKcal.roundToInt(),
+                        ),
+                        metricTag = "NUTRITION",
+                        severity = InsightSeverity.WARNING,
+                    )
+                }
+
+                todayBucket.activeCaloriesKcal >= 250.0 &&
+                    breakdown.proteinGoalGrams > 0.0 &&
+                    breakdown.consumedProteinGrams < breakdown.proteinGoalGrams * 0.5 -> {
+                    insights += CrossMetricInsight(
+                        id = "nutrition_protein_recovery",
+                        title = "Top up protein after training",
+                        description = String.format(
+                            Locale.US,
+                            "Logged %dg of your %dg protein target after burning %,d active kcal.",
+                            breakdown.consumedProteinGrams.roundToInt(),
+                            breakdown.proteinGoalGrams.roundToInt(),
+                            todayBucket.activeCaloriesKcal.roundToInt(),
+                        ),
+                        metricTag = "NUTRITION x WORKOUT",
+                        severity = InsightSeverity.INFO,
+                    )
+                }
+
+                breakdown.proteinGoalGrams > 0.0 &&
+                    breakdown.consumedProteinGrams >= breakdown.proteinGoalGrams * 0.85 -> {
+                    insights += CrossMetricInsight(
+                        id = "nutrition_protein_on_track",
+                        title = "Strong daily protein intake",
+                        description = String.format(
+                            Locale.US,
+                            "Hit %dg / %dg protein with %,d kcal remaining today.",
+                            breakdown.consumedProteinGrams.roundToInt(),
+                            breakdown.proteinGoalGrams.roundToInt(),
+                            breakdown.remainingKcal.coerceAtLeast(0.0).roundToInt(),
+                        ),
+                        metricTag = "NUTRITION",
+                        severity = InsightSeverity.POSITIVE,
+                    )
+                }
+            }
         }
 
         // Rule 3: Elevation streak & climbing momentum over 7 days

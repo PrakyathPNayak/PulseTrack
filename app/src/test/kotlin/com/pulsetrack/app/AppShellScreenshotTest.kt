@@ -38,6 +38,8 @@ import com.pulsetrack.feature.dashboard.DashboardRoute
 import com.pulsetrack.feature.dashboard.OnboardingRoute
 import com.pulsetrack.feature.dashboard.ProfileSettingsRoute
 import com.pulsetrack.feature.hydration.HydrationRoute
+import com.pulsetrack.feature.nutrition.FoodSearchRoute
+import com.pulsetrack.feature.nutrition.NutritionRoute
 import com.pulsetrack.feature.tracking.SessionDetailRoute
 import com.pulsetrack.feature.tracking.TrackingRoute
 import com.pulsetrack.feature.utility.UtilityStudioRoute
@@ -100,7 +102,7 @@ class AppShellScreenshotTest {
                 ),
             ) {
                 PulseTrackTheme(darkTheme = true, oledDark = true) {
-                    AppShellPreviewContent(selectedDestination = TopLevelDestination.HYDRATION)
+                    AppShellPreviewContent(selectedDestination = TopLevelDestination.FOOD)
                 }
             }
         }
@@ -129,6 +131,8 @@ class AppShellScreenshotTest {
                     composable<DashboardRoute> { Text("Dashboard") }
                     composable<TrackingRoute> { Text("Tracking") }
                     composable<HydrationRoute> { Text("Hydration") }
+                    composable<NutritionRoute> { Text("Food") }
+                    composable<FoodSearchRoute> { Text("Food Search") }
                     composable<UtilityStudioRoute> { Text("Studio") }
                     composable<ProfileSettingsRoute> { Text("Profile") }
                     composable<SessionDetailRoute> { Text("Session Detail") }
@@ -163,6 +167,18 @@ class AppShellScreenshotTest {
         assertTrue(bottomBarVisible)
 
         composeRule.runOnIdle { navController.navigateToTopLevelDestination(TopLevelDestination.HYDRATION) }
+        composeRule.waitForIdle()
+        assertTrue(bottomBarVisible)
+
+        composeRule.runOnIdle { navController.navigateToTopLevelDestination(TopLevelDestination.FOOD) }
+        composeRule.waitForIdle()
+        assertTrue(bottomBarVisible)
+
+        composeRule.runOnIdle { navController.navigate(FoodSearchRoute(mealType = "BREAKFAST")) }
+        composeRule.waitForIdle()
+        assertFalse(bottomBarVisible)
+
+        composeRule.runOnIdle { navController.navigateUp() }
         composeRule.waitForIdle()
         assertTrue(bottomBarVisible)
 

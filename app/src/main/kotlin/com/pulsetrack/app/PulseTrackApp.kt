@@ -32,12 +32,15 @@ import com.pulsetrack.app.navigation.isTopLevelDestinationSelected
 import com.pulsetrack.app.navigation.navigateToTopLevelDestination
 import com.pulsetrack.app.navigation.shouldShowBottomBar
 import com.pulsetrack.core.designsystem.theme.PulseTheme
+import com.pulsetrack.core.model.MealType
 import com.pulsetrack.feature.dashboard.DashboardRoute
 import com.pulsetrack.feature.dashboard.OnboardingRoute
 import com.pulsetrack.feature.dashboard.ProfileSettingsRoute
 import com.pulsetrack.feature.dashboard.TutorialPermissionsRoute
 import com.pulsetrack.feature.dashboard.dashboardNavGraph
 import com.pulsetrack.feature.hydration.hydrationNavGraph
+import com.pulsetrack.feature.nutrition.FoodSearchRoute
+import com.pulsetrack.feature.nutrition.nutritionNavGraph
 import com.pulsetrack.feature.tracking.SessionDetailRoute
 import com.pulsetrack.feature.tracking.trackingNavGraph
 import com.pulsetrack.feature.utility.utilityNavGraph
@@ -72,6 +75,16 @@ fun PulseTrackApp(
     }
     val navigateToHydration: () -> Unit = remember(navController) {
         { navController.navigateToTopLevelDestination(TopLevelDestination.HYDRATION) }
+    }
+    val navigateToNutrition: () -> Unit = remember(navController) {
+        { navController.navigateToTopLevelDestination(TopLevelDestination.FOOD) }
+    }
+    val navigateToFoodSearch: (MealType?) -> Unit = remember(navController) {
+        { mealType ->
+            navController.navigate(FoodSearchRoute(mealType = mealType?.name)) {
+                launchSingleTop = true
+            }
+        }
     }
     val navigateToUtility: () -> Unit = remember(navController) {
         { navController.navigateToTopLevelDestination(TopLevelDestination.STUDIO) }
@@ -151,6 +164,7 @@ fun PulseTrackApp(
             dashboardNavGraph(
                 onNavigateToTracking = navigateToTracking,
                 onNavigateToHydration = navigateToHydration,
+                onNavigateToNutrition = navigateToNutrition,
                 onNavigateToUtility = navigateToUtility,
                 onNavigateToProfile = navigateToProfile,
                 onNavigateBack = navigateBack,
@@ -163,6 +177,10 @@ fun PulseTrackApp(
                 onNavigateBack = navigateBack,
             )
             hydrationNavGraph()
+            nutritionNavGraph(
+                onNavigateToSearch = navigateToFoodSearch,
+                onNavigateBack = navigateBack,
+            )
             utilityNavGraph()
         }
     }
@@ -197,6 +215,7 @@ fun PulseTrackBottomBar(
                     TopLevelDestination.DASHBOARD -> pulseColors.calories
                     TopLevelDestination.TRACK -> pulseColors.steps
                     TopLevelDestination.HYDRATION -> pulseColors.hydration
+                    TopLevelDestination.FOOD -> pulseColors.calories
                     TopLevelDestination.STUDIO -> pulseColors.utilityViolet
                 }
 

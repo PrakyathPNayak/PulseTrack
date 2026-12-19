@@ -8,9 +8,10 @@ PulseTrack brings biometric calorie/hydration modeling, Strava-style GPS route t
 
 ## Key Features
 
-- **Adaptive Brand & True-OLED Dark UI**
+- **Adaptive Brand, 5-Tab Shell & True-OLED Dark UI**
+  - Clean 5-tab bottom navigation: **Home**, **Track**, **Water**, **Food**, and **Studio**.
   - Custom adaptive launcher icon (circle, squircle, teardrop, and Android 13+ Material You monochrome) with consistent semantic metric colors:
-    - **Coral (`#FF6B4A`)** — Calories & active burn
+    - **Coral (`#FF6B4A`)** — Calories, active burn & nutrition intake
     - **Electric Lime (`#A3E635`)** — Steps, pace & distance
     - **Emerald (`#10B981`)** — Elevation & barometric climb
     - **Hydration Cyan (`#06B6D4`)** — Water & dynamic fluid targets
@@ -30,6 +31,12 @@ PulseTrack brings biometric calorie/hydration modeling, Strava-style GPS route t
 - **Interactive Maps, Tracking & Location History**
   - Switchable road & topographic map layers (**OpenStreetMap Roads**, **OLED Dark Roads**, **OpenTopoMap Trails**, and **Offline Vector Grid**) powered by OSMDroid.
   - Multi-path **Explore Map** with corridor density heatmaps, smart **Auto-Pause** (Moving vs Elapsed time), **2.5m barometric hysteresis**, and Strava-style save review (title, activity type, RPE 1–10, notes).
+
+- **Nutrition & Calorie Tracker (FatSecret v5 + Offline Catalog)**
+  - Daily energy balance ring driven by live **TDEE + active workout calories**, goal modes (**Lose / Maintain / Gain**), customizable macro splits, and custom daily calorie targets.
+  - Powered by **FatSecret OAuth 2.0 + Food Detail API v5** (with v4 fallback) and **Food Search v3** (with v1 fallback), plus direct `food_id` lookup.
+  - Built-in **61-food offline catalog**, custom food creator, quick add, favorites/recents, extended micronutrient facts, allergen/preference tags, and a 7-day calorie trend chart — fully usable offline even without API keys.
+  - Live **Nutrition & Calories** summary card and protein/fueling insights integrated directly on the **Home** dashboard.
 
 - **Hydration, Utility Studio & Home Widgets**
   - Dynamic daily hydration target adjusted for exertion calories and elevation gain, with beverage hydration multipliers and smart reminders.
@@ -54,6 +61,7 @@ fitnessTracker/
 │   ├── dashboard/           # Onboarding, tutorial/permissions hub, dashboard, profile & export
 │   ├── tracking/            # Live recording, OSM maps, history explorer, session detail
 │   ├── hydration/           # Dynamic ring, drink logging, reminders & trends
+│   ├── nutrition/           # FatSecret v5/v3 client, 61-food offline catalog, calorie & macro UI
 │   ├── utility/             # Stopwatches, HIIT/chained timers, daily counters
 │   └── widgets/             # Glance home widgets & periodic refresh worker
 └── .github/workflows/
@@ -83,6 +91,19 @@ fitnessTracker/
 
 The installable debug APK is generated at:
 `app/build/outputs/apk/debug/app-debug.apk`
+
+### FatSecret API Setup (Optional)
+PulseTrack works fully offline using its built-in 61-food catalog and custom foods. To enable live FatSecret cloud search and Food Detail v5 lookups:
+
+1. Create OAuth 2.0 credentials on the [FatSecret Platform Portal](https://platform.fatsecret.com/).
+2. **Local builds**: Add the keys to your gitignored `local.properties`:
+   ```properties
+   fatsecret.clientId=YOUR_CLIENT_ID
+   fatsecret.clientSecret=YOUR_CLIENT_SECRET
+   ```
+3. **GitHub Actions / CI**: Configure repository secrets `FATSECRET_CLIENT_ID` and `FATSECRET_CLIENT_SECRET` (forks build safely with empty strings when unset).
+4. **In-app override**: You can also enter credentials or an optional proxy base URL inside **Food → Settings**.
+5. **IP Allowlist note (error code `21`)**: FatSecret enforces IP allowlisting for direct OAuth requests (`Invalid IP address detected`). If your mobile carrier or Wi-Fi IP is blocked, PulseTrack surfaces the detected IP with a one-tap **Copy IP** button so you can add it in the FatSecret dashboard, or you can route requests through your own proxy URL — offline catalog and custom foods remain usable immediately.
 
 ---
 
